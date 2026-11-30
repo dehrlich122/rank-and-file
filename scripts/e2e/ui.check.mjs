@@ -995,7 +995,7 @@ export default async function uiChecks({ browser: b, base, root, check }) {
     })()`);
   const openSettings = () => b.evaluate(`document.querySelector('.topbar .settings-button').click()`);
 
-  await check("M5.1: Settings → Piece, with empty storage, lists Auto, Pawn and Knight · Charger in that order, Auto ticked, under the hint's sentence", async () => {
+  await check("M5.1: Settings → Piece, with empty storage, lists Auto, Pawn, Knight · Charger and Bishop · Prelate in that order, Auto ticked, under the hint's sentence", async () => {
     await keepingSettings(async () => {
       await startFresh("#/");
       await b.evaluate(`localStorage.removeItem(${JSON.stringify(SETTINGS_KEY)}); true`);
@@ -1003,28 +1003,28 @@ export default async function uiChecks({ browser: b, base, root, check }) {
       await openSettings();
       const group = await pieceGroup();
       const shown = group.radios.map((r) => `${r.value}=${r.label}${r.checked ? "*" : ""}`).join(" | ");
-      expect(shown === "auto=Auto* | pawn=Pawn | knight=Knight · Charger", `the radios, in order (* is ticked): ${shown}`);
+      expect(shown === "auto=Auto* | pawn=Pawn | knight=Knight · Charger | bishop=Bishop · Prelate",`the radios, in order (* is ticked): ${shown}`);
       const hint = "How your piece looks. Auto: each level uses the piece it was made for. Or pick a skin, once you have earned its promotion, to wear it on every level.";
       expect(group.hint === hint, `the hint reads ${JSON.stringify(group.hint)}`);
     });
-    return "Auto, Pawn, Knight · Charger; Auto ticked; the hint's sentence";
+    return "Auto, Pawn, Knight · Charger, Bishop · Prelate; Auto ticked; the hint's sentence";
   });
 
-  await check("M5.1: Settings → Piece: with nothing earned Auto and the pawn are open (no lock note) and the knight is locked; earned, all three are open", async () => {
+  await check("M5.1: Settings → Piece: with nothing earned Auto and the pawn are open (no lock note) and the knight and bishop are locked; with Chapter 6 solved the knight opens and the bishop stays locked", async () => {
     await keepingSettings(async () => {
       await startFresh("#/");
       await openSettings();
       const state = (group) => group.radios.map((r) => `${r.value}:${r.disabled ? "locked" : "open"}${r.note ? "+note" : ""}`).join(" ");
       const before = state(await pieceGroup());
-      expect(before === "auto:open pawn:open knight:locked+note", `nothing earned: ${before}`);
+      expect(before === "auto:open pawn:open knight:locked+note bishop:locked+note",`nothing earned: ${before}`);
       await b.evaluate(`document.querySelector('.settings-dialog').close()`);
       await setStorage("rank-and-file:progress", SOLVED_CHAPTER_6);
       await reloadAt("#/");
       await openSettings();
       const after = state(await pieceGroup());
-      expect(after === "auto:open pawn:open knight:open", `Chapter 6 solved: ${after}`);
+      expect(after === "auto:open pawn:open knight:open bishop:locked+note",`Chapter 6 solved: ${after}`);
     });
-    return "locked: auto and pawn open, knight locked with its note; earned: all open";
+    return "nothing earned: auto and pawn open, knight and bishop locked with their notes; Chapter 6 solved: knight open, bishop still locked with its note";
   });
 
   await check("QA-052: Reset progress puts Settings → Piece back to Auto, and the open dialog shows it", async () => {

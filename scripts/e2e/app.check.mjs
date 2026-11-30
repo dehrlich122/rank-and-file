@@ -137,8 +137,10 @@ export default async function appChecks({ browser: b, base, root, check }) {
   });
 
   await check("M2: Esc closes the comparison (not opening Settings), and the Challenge panel keeps the button", async () => {
-    await b.key("Escape");
-    await sleep(100);
+    await b.key("Escape"); // pressed once only: a lost Esc is reported, not retried
+    await b.waitFor(`!document.querySelector('.compare-dialog')`, 5_000, "the comparison to close").catch(() => {
+      throw new Error("Esc did not close the comparison within 5 s");
+    });
     const state = await b.evaluate(`({
       comparison: !!document.querySelector('.compare-dialog'),
       settings: document.querySelector('.settings-dialog').open,
