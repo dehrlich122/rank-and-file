@@ -1106,6 +1106,199 @@ export default async function uiChecks({ browser: b, base, root, check }) {
     });
   });
 
+  // -- M5.4: the second promotion (knight to bishop) and the bishop skin ---------------------------------------------
+  // Chapter 8's five core levels solved (ch08-l06 is the mastery level and doesn't count), built as Chapter 6's is.
+  const SOLVED_CHAPTER_8 = Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`ch08-l0${n}`, { stars: 3, hints: 0, failedRuns: 0, helped: false, solutionSeen: false, code: null }]));
+  const PROGRESS_KEY = "rank-and-file:progress";
+  const SEEN_KEY = "rank-and-file:seen";
+  const KNIGHT_HEADLINE = "Promoted: knight to bishop";
+  /** The ceremony's actions in order, each as tag, class, href and words (the one button has no href). */
+  const ceremonyActions = () =>
+    b.evaluate(`[...document.querySelectorAll('.promotion .pr-actions > *')].map((e) => ({ tag: e.tagName.toLowerCase(), primary: e.classList.contains('btn-primary'), href: e.getAttribute('href'), text: e.textContent }))`);
+  /** Open the Knight ceremony with Chapter 8 solved and nothing seen, after a fresh start. */
+  const openKnightCeremony = async () => {
+    await startFresh("#/");
+    await setStorage(PROGRESS_KEY, SOLVED_CHAPTER_8);
+    await reloadAt("#/promotion/knight");
+    await b.waitFor(`document.querySelector('.promotion .pr-to')`, 30_000, "the Knight ceremony");
+  };
+  /** The tier filter and the set headings of the Challenges page, once its list is drawn. */
+  const challengesView = async () => {
+    await b.waitFor(`document.querySelector('.set-head h2')`, 30_000, "the Challenges list");
+    return b.evaluate(`(() => {
+      const tier = [...document.querySelectorAll('.list-controls label')].find((l) => l.textContent.startsWith('Tier'))?.querySelector('select');
+      return { hash: location.hash, tier: tier ? tier.selectedOptions[0].textContent : null, heads: [...document.querySelectorAll('.set-head h2')].map((e) => e.textContent) };
+    })()`);
+  };
+
+  await check("M5.4: the Knight ceremony is refused until Chapter 8 is cleared, then shows its headline, teaser, card, both pieces and the three actions, and is remembered", async () => {
+    await keepingSettings(async () => {
+      await startFresh("#/promotion/knight");
+      await b.waitFor(`location.hash === '#/lessons'`, 10_000, "the redirect to Lessons");
+      await openKnightCeremony();
+      const seen = await b.evaluate(`({
+        headline: document.querySelector('.promotion .pr-headline').textContent,
+        teaser: document.querySelector('.promotion .pr-teaser').textContent,
+        learned: document.querySelectorAll('.promotion .pr-card li').length,
+        from: document.querySelector('.promotion .pr-from')?.innerHTML ?? '',
+        to: document.querySelector('.promotion .pr-to')?.innerHTML ?? '',
+        free: !!document.querySelector('.promotion a.pr-free'),
+      })`);
+      expect(seen.headline === KNIGHT_HEADLINE, `headline: ${seen.headline}`);
+      expect(seen.teaser.startsWith("The bishop slides along the diagonals") && seen.teaser.includes("aren't built yet"), `teaser: ${seen.teaser}`);
+      expect(seen.learned === 2, `${seen.learned} chapters under "What you learned"`);
+      expect(seen.from.length > 0 && seen.to.length > 0 && seen.from !== seen.to, `the two pieces: knight ${seen.from.length} chars, bishop ${seen.to.length} chars, ${seen.from === seen.to ? "identical" : "different"}`);
+      expect(!seen.free, "the Knight ceremony has an a.pr-free link");
+      const actions = await ceremonyActions();
+      const [first, second, third] = actions;
+      expect(actions.length === 3, `${actions.length} actions`);
+      expect(first.tag === "a" && first.primary && first.href === "#/free/challenges" && first.text === "The Knight tier's challenges →", `first action: ${JSON.stringify(first)}`);
+      expect(second.tag === "a" && !second.primary && second.href === "#/lessons" && second.text === "Back to Lessons", `second action: ${JSON.stringify(second)}`);
+      expect(third.tag === "button" && third.text === "Wear the bishop skin", `third action: ${JSON.stringify(third)}`);
+      const remembered = await b.evaluate(`localStorage.getItem(${JSON.stringify(SEEN_KEY)})`);
+      expect(remembered !== null && JSON.parse(remembered).includes("promotion:knight"), "promotion:knight is not in the seen record");
+    });
+    return "redirected to Lessons while locked; earned: headline, teaser, two chapters, two different pieces, three actions in order, no Free Play link, remembered";
+  });
+
+  await check("M5.4: the Knight ceremony plays once by itself after a real solve of Chapter 8's fifth level, and not on a second solve", async () => {
+    await keepingSettings(async () => {
+      await startFresh("#/");
+      // Animations full, so the ceremony's own jump is what is tested, not the reduced-motion link
+      await setStorage(SETTINGS_KEY, { motion: "full" });
+      await setStorage(PROGRESS_KEY, Object.fromEntries(Object.entries(SOLVED_CHAPTER_8).filter(([id]) => id !== "ch08-l05")));
+      const solveIt = async () => {
+        await openLevel("ch08-l05", { reload: true });
+        await setCode(solution("ch08-l05"));
+        await b.evaluate(`window.__ran = Date.now(); document.querySelector('.level-right .btn-primary').click()`);
+      };
+      await solveIt();
+      await b.waitFor(`location.hash === '#/promotion/knight'`, 40_000, "the ceremony after the solve");
+      const took = await b.evaluate(`Date.now() - window.__ran`);
+      await b.waitFor(`document.querySelector('.promotion .pr-to')`, 30_000, "the ceremony");
+      const remembered = await b.evaluate(`localStorage.getItem(${JSON.stringify(SEEN_KEY)})`);
+      expect(remembered !== null && JSON.parse(remembered).includes("promotion:knight"), "promotion:knight is not in the seen record");
+      // the second solve: the same wait plus a margin, and the page is still on the level
+      await solveIt();
+      await b.waitFor(`document.querySelector('.complete-wrap .complete-banner')`, 40_000, "the second solve's banner");
+      await sleep(took + 3000);
+      const hash = await b.evaluate(`location.hash`);
+      expect(hash === "#/level/ch08-l05", `after the second solve the page is at ${hash}`);
+    });
+    return "the first solve went on to the ceremony by itself; the second stayed on the level";
+  });
+
+  await check("M5.4: Lessons: Chapter 8's folder replays the Knight ceremony, and with Chapter 6 solved too, Chapter 6's link still opens the Pawn one", async () => {
+    await startFresh("#/");
+    await setStorage(PROGRESS_KEY, SOLVED_CHAPTER_8);
+    await reloadAt("#/lessons/8");
+    await b.waitFor(`document.querySelector('.folder[data-chapter="8"] .promo-link')`, 30_000, "Chapter 8's replay link");
+    const link = await b.evaluate(`(() => { const a = document.querySelector('.folder[data-chapter="8"] .promo-link'); return { text: a.textContent, href: a.getAttribute('href') }; })()`);
+    expect(link.text === `★ ${KNIGHT_HEADLINE}: watch again`, `Chapter 8's link: ${link.text}`);
+    expect(!(await b.evaluate(`!!document.querySelector('.folder[data-chapter="6"] .promo-link')`)), "Chapter 6 shows a replay link with only Chapter 8 solved");
+    await b.evaluate(`document.querySelector('.folder[data-chapter="8"] .promo-link').click()`);
+    await b.waitFor(`location.hash === '#/promotion/knight' && document.querySelector('.promotion .pr-to')`, 30_000, "the Knight ceremony from the link");
+    expect((await b.evaluate(`document.querySelector('.promotion .pr-headline').textContent`)) === KNIGHT_HEADLINE, "the link opened another ceremony");
+    await setStorage(PROGRESS_KEY, { ...SOLVED_CHAPTER_6, ...SOLVED_CHAPTER_8 });
+    await reloadAt("#/lessons/6");
+    await b.waitFor(`document.querySelector('.folder[data-chapter="6"] .promo-link')`, 30_000, "Chapter 6's replay link");
+    await b.evaluate(`document.querySelector('.folder[data-chapter="6"] .promo-link').click()`);
+    await b.waitFor(`location.hash === '#/promotion/pawn' && document.querySelector('.promotion .pr-to')`, 30_000, "the Pawn ceremony from its link");
+    expect((await b.evaluate(`document.querySelector('.promotion .pr-headline').textContent`)) === "Promoted: pawn to knight", "the Pawn link opened another ceremony");
+    return "Chapter 8's link opens the Knight ceremony; Chapter 6's still opens the Pawn one";
+  });
+
+  await check("M5.4: the ceremony's button wears the bishop, then switches back to Auto; with the bishop worn the hero on a knight level and a pawn level is another drawing", async () => {
+    return await keepingSettings(async () => {
+      await openKnightCeremony();
+      await b.evaluate(`localStorage.removeItem(${JSON.stringify(SETTINGS_KEY)}); true`);
+      await reloadAt("#/promotion/knight");
+      await b.waitFor(`document.querySelector('.promotion .pr-actions button')`, 30_000, "the ceremony");
+      const label = () => b.evaluate(`document.querySelector('.promotion .pr-actions button').textContent`);
+      const press = () => b.evaluate(`document.querySelector('.promotion .pr-actions button').click()`);
+      const start = [await label(), await storedPiece()];
+      expect(start[0] === "Wear the bishop skin" && start[1] !== "bishop", `at first: ${JSON.stringify(start)}`);
+      await press();
+      const worn = [await label(), await storedPiece()];
+      expect(worn[0] === "Wearing the bishop: switch back to Auto" && worn[1] === "bishop", `after one press: ${JSON.stringify(worn)}`);
+      await press();
+      const back = [await label(), await storedPiece()];
+      expect(back[0] === "Wear the bishop skin" && back[1] === "auto", `after two presses: ${JSON.stringify(back)}`);
+      // the hero's drawing on a level's board, compared in Node and never printed
+      const heroOn = async (id, piece) => {
+        await setStorage(SETTINGS_KEY, { piece });
+        await openLevel(id, { reload: true });
+        return b.evaluate(`document.querySelector('.level-middle .board .pawn').innerHTML`);
+      };
+      const sizes = [];
+      for (const id of ["ch07-l01", "ch01-l01"]) {
+        const auto = await heroOn(id, "auto");
+        const bishop = await heroOn(id, "bishop");
+        expect(auto.length > 0 && bishop.length > 0 && auto !== bishop, `${id}: the hero under Auto and under the bishop is ${auto === bishop ? "the same drawing" : "missing"}`);
+        sizes.push(`${id} ${auto.length} vs ${bishop.length}`);
+      }
+      return `Wear the bishop skin → bishop; switch back → auto; heroes differ (${sizes.join(", ")})`;
+    });
+  });
+
+  await check("M5.4: the ceremony's way on opens the Challenges page on the Knight tier; the Pawn tier's link in Lessons opens it on the Pawn tier", async () => {
+    await openKnightCeremony();
+    await b.evaluate(`document.querySelector('.promotion .pr-actions a.btn-primary').click()`);
+    await b.waitFor(`location.hash === '#/free/challenges'`, 10_000, "the Challenges page");
+    const knight = await challengesView();
+    expect(knight.tier === "Knight" && knight.heads.length === 1 && knight.heads[0] === "The Knight's Tour", `from the ceremony: ${JSON.stringify(knight)}`);
+    await startFresh("#/lessons");
+    await b.waitFor(`document.querySelector('a.tier-next')`, 30_000, "the tier links in Lessons");
+    const links = await b.evaluate(`[...document.querySelectorAll('a.tier-next')].map((a) => a.textContent)`);
+    const pawnLink = links.findIndex((text) => text.includes("Pawn tier's challenges"));
+    expect(links.length === 2 && pawnLink >= 0, `the tier links: ${JSON.stringify(links)}`);
+    await b.evaluate(`document.querySelectorAll('a.tier-next')[${pawnLink}].click()`);
+    await b.waitFor(`location.hash === '#/free/challenges'`, 10_000, "the Challenges page");
+    const pawn = await challengesView();
+    expect(pawn.tier === "Pawn" && pawn.heads.length === 1 && pawn.heads[0] === "The Last Rank", `from Lessons: ${JSON.stringify(pawn)}`);
+    return "ceremony: Knight tier and The Knight's Tour; Lessons: Pawn tier and The Last Rank";
+  });
+
+  await check("M5.4: the bishop is locked in Settings and on the Skins page until Chapter 8 is cleared, then can be worn, and Reset progress locks it and puts Auto back", async () => {
+    await keepingSettings(async () => {
+      await startFresh("#/free/skins");
+      await b.evaluate(`localStorage.removeItem(${JSON.stringify(SETTINGS_KEY)}); true`);
+      await reloadAt("#/free/skins");
+      await b.waitFor(`document.querySelector('.skin-card[data-piece="bishop"]')`, 30_000, "the Skins gallery");
+      const lockedCard = await b.evaluate(`(() => { const c = document.querySelector('.skin-card[data-piece="bishop"]'); return { locked: c.classList.contains('locked'), button: !!c.querySelector('button'), how: c.querySelector('.skin-how').textContent }; })()`);
+      expect(lockedCard.locked && !lockedCard.button && lockedCard.how.startsWith("Locked: "), `the bishop's card before: ${JSON.stringify(lockedCard)}`);
+      await openSettings();
+      expect((await pieceRadio("bishop")).disabled, "the bishop's radio is open before the promotion");
+      await closeDialog();
+      // earned
+      await setStorage(PROGRESS_KEY, SOLVED_CHAPTER_8);
+      await reloadAt("#/free/skins");
+      await b.waitFor(`document.querySelector('.skin-card[data-piece="bishop"]')`, 30_000, "the Skins gallery again");
+      const card = () =>
+        b.evaluate(`(() => { const c = document.querySelector('.skin-card[data-piece="bishop"]'); return { locked: c.classList.contains('locked'), worn: c.classList.contains('worn'), name: c.querySelector('strong').textContent, button: c.querySelector('button')?.textContent ?? null }; })()`);
+      const open = await card();
+      expect(!open.locked && !open.worn && open.name === "Prelate" && open.button === "Wear it", `the bishop's card after: ${JSON.stringify(open)}`);
+      await openSettings();
+      const group = await pieceGroup();
+      const radio = group.radios.find((r) => r.value === "bishop");
+      expect(radio && !radio.disabled && !radio.note && radio.label === "Bishop · Prelate", `the radio after: ${JSON.stringify(radio)}`);
+      await closeDialog();
+      await b.evaluate(`document.querySelector('.skin-card[data-piece="bishop"] button').click()`);
+      await b.waitFor(`document.querySelector('.skin-card[data-piece="bishop"]').classList.contains('worn')`, 10_000, "the bishop's card worn");
+      expect((await storedPiece()) === "bishop", `the saved setting is ${await storedPiece()}`);
+      // Reset progress: the dialog stays open and shows Auto, the bishop locked again
+      await resetProgressViaDialog();
+      const auto = await pieceRadio("auto");
+      const bishop = await pieceRadio("bishop");
+      expect(auto.checked && !bishop.checked && bishop.disabled, `after the reset: ${JSON.stringify({ auto, bishop })}`);
+      expect((await storedPiece()) === "auto", `the saved setting is ${await storedPiece()}, not auto`);
+      await closeDialog();
+      const after = await card();
+      expect(after.locked && !after.worn, `the bishop's card after the reset: ${JSON.stringify(after)}`);
+    });
+    return "locked before; earned: Prelate card and Bishop · Prelate radio open, worn from the card; reset: Auto ticked, bishop locked, setting auto";
+  });
+
   await check("QA-061: Reset progress leaves the Sandbox's board and code alone, and says so", async () => {
     // the code alone: painting the board needs the editor suite's helpers; the saved scratch store (board and code) is compared whole instead
     await startFresh("#/free/sandbox");
