@@ -64,6 +64,14 @@ describe("promotion", () => {
     expect(unlockedPieces(store)).toContain("bishop");
   });
 
+  // If this fails, a Bishop-tier chapter has joined the curriculum: rewrite the knight row's teaser in promotion.ts
+  // (it still says the bishop's chapters aren't built), then update or drop this test.
+  it("says the bishop's chapters aren't built only while the Knight tier is the last (rewrite the teaser when it fails)", () => {
+    const knightRow = PROMOTIONS.find((p) => p.tier === "knight")!;
+    const saysNotBuilt = knightRow.teaser.includes("aren't built yet");
+    expect(!saysNotBuilt || isLastTier("knight")).toBe(true);
+  });
+
   it("is never earned for a tier with no chapters, or outside the curriculum", () => {
     expect(tierCleared("queen", new ProgressStore(memoryStorage()))).toBe(false);
     expect(tierCleared("practice", new ProgressStore(memoryStorage()))).toBe(false);
