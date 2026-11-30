@@ -938,20 +938,18 @@ export default async function freeChecks({ browser: b, base, root, check }) {
     })()`);
   const fitsColumn = (fit) => fit.over <= 0 && fit.card && fit.links.length > 0 && fit.links.every(Boolean);
 
-  await check("M4.5: solving The Toll Road with its reference earns three stars and offers 'Next challenge →'; The Last Rank then says '1 of 5 solved' and the hub '1 of 10 solved', kept over a reload; its last challenge offers 'Back to Free Play'", async () => {
-    await openChallenge(CHALLENGES[0], { fresh: true });
-    const r = await runChallenge(solution(CHALLENGES[0]));
+  /** Solve challenge `id` fresh with its reference (three stars), follow 'Next challenge →' and wait for `nextId` to open. */
+  const solveAndGoOn = async (id, nextId) => {
+    await openChallenge(id, { fresh: true });
+    const r = await runChallenge(solution(id));
     expect(r.head === "Solved!" && r.stars === 3, `${r.head}, ${r.stars} stars`);
     const next = r.links.find((l) => l.text === "Next challenge →");
-    expect(next?.href === `#/challenge/${CHALLENGES[1]}`, `links: ${JSON.stringify(r.links)}`);
+    expect(next?.href === `#/challenge/${nextId}`, `links: ${JSON.stringify(r.links)}`);
     await b.evaluate(`document.querySelector('.outcome-host a[href="${next.href}"]').click()`);
-    await b.waitFor(`location.hash === ${JSON.stringify(next.href)} && document.querySelector('.level[data-level-id="${CHALLENGES[1]}"] .board-host .board .piece')`, 60_000, "the next challenge");
-    const onPage = async () => {
-      const row = await b.evaluate(`(() => { const a = document.querySelector('.ch-row'); return { num: a.querySelector('.lrow-num').textContent, stars: a.querySelector('.card-stars').textContent }; })()`);
-      expect(row.num === "✓" && row.stars.startsWith("★★★"), `row 1: ${JSON.stringify(row)}`);
-      expect((await text(".set-head")).includes("1 of 5 solved"), `the head: ${await text(".set-head")}`);
-      expect((await b.evaluate(`document.querySelectorAll('.ch-row .lrow-num')[1].textContent`)) === "2", "row 2 should still be unsolved");
-    };
+    await b.waitFor(`location.hash === ${JSON.stringify(next.href)} && document.querySelector('.level[data-level-id="${nextId}"] .board-host .board .piece')`, 60_000, "the next challenge");
+  };
+  /** From the next challenge's page: `onPage` on Challenges, again after a reload, then the hub's count of both sets. */
+  const keptOverReload = async (onPage) => {
     await goto("#/free/challenges");
     await b.waitFor(`document.querySelector('.ch-row')`, 30_000, "Challenges");
     await onPage();
@@ -961,24 +959,13 @@ export default async function freeChecks({ browser: b, base, root, check }) {
     await b.waitFor(`document.querySelector('.fp-row[data-section="challenges"]')`, 30_000, "the hub");
     const count = (await text('.fp-row[data-section="challenges"] .fp-count')).trim();
     expect(count === "1 of 10 solved", `hub: ${count}`);
-    // the last challenge ends the set: no next one, so the card leads back
-    await openChallenge(CHALLENGES[4]);
-    const last = await runChallenge(solution(CHALLENGES[4]));
-    expect(last.head === "Solved!" && last.stars >= 1, `${last.head}, ${last.stars} stars`);
-    const lastFit = await atSize(1440, 900, outcomeFit);
-    expect(fitsColumn(lastFit), `QA-063 on the last challenge: ${JSON.stringify(lastFit)}`);
-    const back = last.links.find((l) => l.text === "Back to Free Play");
-    expect(back?.href === "#/free/challenges" && !last.links.some((l) => l.text === "Next challenge →"), `links: ${JSON.stringify(last.links)}`);
-    await b.evaluate(`document.querySelector('.outcome-host a[href="#/free/challenges"]').click()`);
-    await b.waitFor(`location.hash === '#/free/challenges' && document.querySelector('.ch-row')`, 30_000, "Challenges");
-    expect((await text(".set-head")).includes("2 of 5 solved"), `the head after the last: ${await text(".set-head")}`);
-    return "3 stars, next offered, 1 of 5 then 2 of 5 in the set, 1 of 10 on the hub, kept over a reload";
-  });
-
-  await check("M4.5: a challenge's hints open in order, its third failed run offers 'Show me a solution', and what it shows is the reference on disk", async () => {
-    const id = CHALLENGES[1];
+  };
+  /**
+   * On challenge `id`, fresh: three failed runs of `wrong` (which solves nothing), the hints opened in order after the first,
+   * the solution offered only on the third, and what it shows equal to the reference on disk. Returns the hints' text lengths.
+   */
+  const hintsThenSolution = async (id, wrong) => {
     await openChallenge(id, { fresh: true });
-    const wrong = withoutExpectLine(solution(id, ".naive"));
     const failedOffers = async () => {
       const r = await runChallenge(wrong);
       expect(r.head !== "Solved!", `a wrong attempt solved ${id}`);
@@ -1003,6 +990,35 @@ export default async function freeChecks({ browser: b, base, root, check }) {
     const shown = (await editorText(".compare-dialog .compare-idiomatic")) === solution(id).trimEnd();
     await b.key("Escape");
     expect(shown, "the solution shown is not the reference on disk");
+    return lengths;
+  };
+
+  await check("M4.5: solving The Toll Road with its reference earns three stars and offers 'Next challenge →'; The Last Rank then says '1 of 5 solved' and the hub '1 of 10 solved', kept over a reload; its last challenge offers 'Back to Free Play'", async () => {
+    await solveAndGoOn(CHALLENGES[0], CHALLENGES[1]);
+    const onPage = async () => {
+      const row = await b.evaluate(`(() => { const a = document.querySelector('.ch-row'); return { num: a.querySelector('.lrow-num').textContent, stars: a.querySelector('.card-stars').textContent }; })()`);
+      expect(row.num === "✓" && row.stars.startsWith("★★★"), `row 1: ${JSON.stringify(row)}`);
+      expect((await text(".set-head")).includes("1 of 5 solved"), `the head: ${await text(".set-head")}`);
+      expect((await b.evaluate(`document.querySelectorAll('.ch-row .lrow-num')[1].textContent`)) === "2", "row 2 should still be unsolved");
+    };
+    await keptOverReload(onPage);
+    // the last challenge ends the set: no next one, so the card leads back
+    await openChallenge(CHALLENGES[4]);
+    const last = await runChallenge(solution(CHALLENGES[4]));
+    expect(last.head === "Solved!" && last.stars >= 1, `${last.head}, ${last.stars} stars`);
+    const lastFit = await atSize(1440, 900, outcomeFit);
+    expect(fitsColumn(lastFit), `QA-063 on the last challenge: ${JSON.stringify(lastFit)}`);
+    const back = last.links.find((l) => l.text === "Back to Free Play");
+    expect(back?.href === "#/free/challenges" && !last.links.some((l) => l.text === "Next challenge →"), `links: ${JSON.stringify(last.links)}`);
+    await b.evaluate(`document.querySelector('.outcome-host a[href="#/free/challenges"]').click()`);
+    await b.waitFor(`location.hash === '#/free/challenges' && document.querySelector('.ch-row')`, 30_000, "Challenges");
+    expect((await text(".set-head")).includes("2 of 5 solved"), `the head after the last: ${await text(".set-head")}`);
+    return "3 stars, next offered, 1 of 5 then 2 of 5 in the set, 1 of 10 on the hub, kept over a reload";
+  });
+
+  await check("M4.5: a challenge's hints open in order, its third failed run offers 'Show me a solution', and what it shows is the reference on disk", async () => {
+    const id = CHALLENGES[1];
+    const lengths = await hintsThenSolution(id, withoutExpectLine(solution(id, ".naive")));
     return `three hints (text lengths ${lengths}), solution offered on the third failed run and equal to the file`;
   });
 
@@ -1195,13 +1211,7 @@ export default async function freeChecks({ browser: b, base, root, check }) {
   });
 
   await check("M5.4: solving The Written Climb with its reference earns three stars and offers 'Next challenge →' to Out and Back; The Knight's Tour then says '1 of 5 solved', The Last Rank still '0 of 5 solved', kept over a reload, and the hub counts '1 of 10 solved'", async () => {
-    await openChallenge(KNIGHT[0], { fresh: true });
-    const r = await runChallenge(solution(KNIGHT[0]));
-    expect(r.head === "Solved!" && r.stars === 3, `${r.head}, ${r.stars} stars`);
-    const next = r.links.find((l) => l.text === "Next challenge →");
-    expect(next?.href === `#/challenge/${KNIGHT[1]}`, `links: ${JSON.stringify(r.links)}`);
-    await b.evaluate(`document.querySelector('.outcome-host a[href="${next.href}"]').click()`);
-    await b.waitFor(`location.hash === ${JSON.stringify(next.href)} && document.querySelector('.level[data-level-id="${KNIGHT[1]}"] .board-host .board .piece')`, 60_000, "the next challenge");
+    await solveAndGoOn(KNIGHT[0], KNIGHT[1]);
     const onPage = async () => {
       const heads = await setHeads();
       expect(heads[1].title === KNIGHT_SET && heads[1].text.includes("1 of 5 solved"), `the Knight set's head: ${heads[1].text}`);
@@ -1210,15 +1220,7 @@ export default async function freeChecks({ browser: b, base, root, check }) {
       expect(rows[0].num === "✓" && rows[1].num === "2", `row numbers in ${KNIGHT_SET}: ${rows.map((x) => x.num)}`);
       expect((await challengeRows("The Last Rank")).every((x) => x.num !== "✓"), "a Last Rank row shows solved");
     };
-    await goto("#/free/challenges");
-    await b.waitFor(`document.querySelector('.ch-row')`, 30_000, "Challenges");
-    await onPage();
-    await challengesPage();
-    await onPage();
-    await load("#/free");
-    await b.waitFor(`document.querySelector('.fp-row[data-section="challenges"]')`, 30_000, "the hub");
-    const count = (await text('.fp-row[data-section="challenges"] .fp-count')).trim();
-    expect(count === "1 of 10 solved", `hub: ${count}`);
+    await keptOverReload(onPage);
     return "3 stars, next offered, 1 of 5 in the Knight set and 0 of 5 in the Pawn set, kept over a reload, hub 1 of 10";
   });
 
@@ -1243,32 +1245,7 @@ export default async function freeChecks({ browser: b, base, root, check }) {
   });
 
   await check("M5.4: on The Long Stair the hints open in order, the third failed run offers 'Show me a solution', and what it shows is the reference on disk", async () => {
-    const id = KNIGHT[2];
-    await openChallenge(id, { fresh: true });
-    const failedOffers = async () => {
-      const r = await runChallenge("pass\n"); // does nothing: the goal is not reached
-      expect(r.head !== "Solved!", `a program that does nothing solved ${id}`);
-      return hasButton("Show me a solution…", ".outcome-host");
-    };
-    expect(!(await failedOffers()), "a solution is offered after one failed run");
-    expect(await hasButton("Need a hint?", ".outcome-host"), "no 'Need a hint?' after a failed run");
-    await clickButton("Need a hint?", ".outcome-host");
-    const lengths = [];
-    for (let n = 1; n <= 3; n++) {
-      await b.evaluate(`document.querySelector('.hints .hint-button').click()`);
-      const open = await b.evaluate(`[...document.querySelectorAll('.hints .hint-list li')].map((li) => li.textContent.trim().length)`);
-      expect(open.length === n && open.every((len) => len > 0), `after ${n} clicks: ${open.length} hints open, lengths ${open}`);
-      lengths.push(open[n - 1]);
-    }
-    expect(!(await failedOffers()), "a solution is offered after two failed runs");
-    expect(await failedOffers(), "no 'Show me a solution' after the third failed run");
-    await clickButton("Show me a solution…", ".outcome-host");
-    await b.evaluate(`document.querySelector('.give-up-button').click()`);
-    await clickButton("Show it", ".solution-section .confirm-step");
-    await b.waitFor(`!!document.querySelector('.compare-dialog .compare-idiomatic .cm-line')`, 10_000, "the solution");
-    const shown = (await editorText(".compare-dialog .compare-idiomatic")) === solution(id).trimEnd();
-    await b.key("Escape");
-    expect(shown, "the solution shown is not the reference on disk");
+    const lengths = await hintsThenSolution(KNIGHT[2], "pass\n"); // does nothing: the goal is not reached
     return `three hints (text lengths ${lengths}), solution offered on the third failed run and equal to the file`;
   });
 }
