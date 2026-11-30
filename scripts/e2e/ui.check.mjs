@@ -1322,6 +1322,9 @@ export default async function uiChecks({ browser: b, base, root, check }) {
     await b.evaluate(`document.querySelector('.settings-dialog').close()`);
     const progress = await b.evaluate(`localStorage.getItem('rank-and-file:progress') ?? '{}'`);
     expect(!progress.includes("ch06-l01"), "the curriculum progress set up before the reset is gone");
+    // the reset redraws the screen at once ("Opening the Sandbox…"), and the level screen is mounted again after the engine's answer: wait for it, then for its editor to hold the code
+    await sandboxReady(60_000);
+    await b.waitFor(`[...document.querySelectorAll('${SANDBOX} .level-right .cm-line')].map((line) => line.textContent).join('\\n') === 'answer = 42'`, 10_000, "the Sandbox's editor to show the typed code again after the reset");
     expect((await editorText()) === "answer = 42", "the Sandbox still shows the typed code after the reset");
     expect((await b.evaluate(`localStorage.getItem('rank-and-file:sandbox')`)) === stored, "the saved Sandbox (board and code) is unchanged");
     await reloadAt("#/free/sandbox");
