@@ -17,10 +17,10 @@ between boards reaches the code as a rune, an argument, a guard's question or th
 """
 
 import random
-from itertools import islice, permutations
+from itertools import islice, permutations, product
 
 from gen_mastery import list_set
-from gen_satchel import FLOOR, PICK, PIT, ROUNDS, TRIES, Pos, alone, back, keys_of, on
+from gen_satchel import FLOOR, PICK, PIT, ROUNDS, TRIES, Pos, alone, back, framed, keys_of, on
 from gen_spellbook import (
     COUNTED,
     FOR,
@@ -333,7 +333,136 @@ def roll_call(spec: dict, rng: random.Random) -> dict | None:
     }
 
 
-MAKERS = {"written": written, "back": out_and_back, "stair": stair, "roll": roll_call}
+# -- 5: the finale: keys round the start, a ladder up to a guard, a ladder down to another ------------------
+
+LARGEST = "Halt! Which is the largest key in your satchel? Answer with its number."
+HELD = "And the key the rune beside me names: is it in your satchel? Answer True or False."
+SPOKES = 3  # keys round the start
+FINALE = {  # challenge 5's fixed lines
+    "head": "qrs pyvzo(jnl=1):",
+    "loop": "sbe jbeq va xavtug.ernq().fcyvg():",
+    "left": 'vs jbeq == "yrsg":',
+    "goleft": "xavtug.whzc(-1, 2 * jnl)",
+    "other": "ryfr:",
+    "goright": "xavtug.whzc(1, 2 * jnl)",
+    "keys": "sbe qk, ql va {}:",
+    "out": "xavtug.whzc(qk, ql)",
+    "undo": "xavtug.whzc(-qk, -ql)",
+    "up": "pyvzo()",
+    "down": "pyvzo(-1)",
+    "say": "cevag(znk(xavtug.vairagbel))",
+    "ask": "cevag(vag(xavtug.ernq()) va xavtug.vairagbel)",
+    "last": "cevag(xavtug.vairagbel[-1])",
+    "bare": "qrs pyvzo(jnl):",
+    "typed": "cevag({})",
+}
+
+
+def carried(rng: random.Random, boards: int) -> tuple[list[list[int]], list[int]]:
+    """Each board's key numbers in the order they are picked up, and the number its last rune names. The largest
+    key isn't found at the same place in every satchel, no two boards have the same largest, and the named key
+    is held on some boards and not on others."""
+    while True:
+        satchels = [rng.sample(range(2, 40), SPOKES) for _ in range(boards)]
+        if len({numbers.index(max(numbers)) for numbers in satchels}) > 1 and len({max(numbers) for numbers in satchels}) == boards:
+            break
+    held = rng.sample([at % 2 == 0 for at in range(boards)], boards)
+    named = [rng.choice(numbers if has else [n for n in range(2, 40) if n not in numbers]) for numbers, has in zip(satchels, held, strict=True)]
+    return satchels, named
+
+
+def finale(spec: dict, rng: random.Random) -> dict | None:
+    """Three keys lie one jump from the start, the same jumps on every board. One jump on is a rune that spells
+    a ladder up; its top stands beside the first guard's gate, and three jumps go round onto it. One jump on is
+    a rune that spells a ladder back down; its last stone has a rune that names a key and stands beside the
+    second gate; three jumps go round onto that, and the goal is a jump beyond. The boards share one frame: the
+    ladders, the keys' numbers and both answers differ.
+
+    (The sketch had doors on the second ladder. Nothing but `look` tells code a door's name, and every key is in
+    the satchel by then anyway, so that part is a second guard: the spec's own fallback.)"""
+    heights = spec["ladders"]
+
+    def road_of(up: tuple, down: tuple) -> list[Pos]:
+        return laid([foot, *[(side, 2) for side in up], *round_up, second, *[(side, -2) for side in down], *round_down, last])
+
+    def one_way(road: list[Pos]) -> bool:
+        return alone([*road, *keys], [*zip(road, road[1:], strict=False), *[(road[0], key) for key in keys]])
+
+    for _ in range(TRIES):  # what the boards share first, then each board's ladders, tried every way
+        spokes = rng.sample(KNIGHT_JUMPS, SPOKES + 1)
+        foot, second, last = spokes.pop(), rng.choice(KNIGHT_JUMPS), rng.choice(KNIGHT_JUMPS)
+        round_up, round_down = rng.choice(ROUNDS), rng.choice(ROUNDS)
+        keys, ways = [on((0, 0), spoke) for spoke in spokes], []
+        for up, down in heights:
+            every = [(a, b) for a in product((1, -1), repeat=up) for b in product((1, -1), repeat=down) if len(set(a)) == len(set(b)) == 2]
+            fresh = [pair for pair in rng.sample(every, len(every)) if not any(pair[0][: len(other)] == other or other[: len(pair[0])] == pair[0] for other, _ in ways)]
+            found = next((pair for pair in fresh if one_way(road_of(*pair))), None)
+            if found is None:
+                break
+            ways.append(found)
+        roads = [road_of(*pair) for pair in ways]
+        if len(ways) == len(heights) and fits([*keys, *[stone for road in roads for stone in road]], (SIDE, SIDE)):
+            break
+    else:
+        return None
+    (*roads, keys), size = framed([*roads, keys])
+    satchels, named = carried(rng, len(roads))
+    boards, opened = [], []
+    for road, (up, down), numbers, name in zip(roads, ways, satchels, named, strict=True):
+        top, bottom = 1 + len(up), 1 + len(up) + 4 + len(down)  # where on the road each ladder ends
+        runes = {
+            "r": {"tile": "rune", "text": " ".join(WORDS[side] for side in up)},
+            "s": {"tile": "rune", "text": " ".join(WORDS[side] for side in down)},
+            "k": {"tile": "rune", "text": str(name)},
+        }
+        gates = {
+            "X": {"tile": "gate", "question": LARGEST, "label": "largest", "passphrase": str(max(numbers))},
+            "Y": {"tile": "gate", "question": HELD, "label": "held", "passphrase": str(name in numbers)},
+        }
+        marks = {road[1]: "r", road[top + 4]: "s", road[bottom]: "k", road[top + 3]: "X", road[bottom + 3]: "Y"} | {key: RUNES[at] for at, key in enumerate(keys)}
+        drawn = board(road, size, marks)
+        boards.append({"map": drawn, "legend": {**keys_of(numbers), **runes, **gates}})
+        opened.append({"map": drawn, "legend": {**dict.fromkeys([*keys_of(numbers), *gates], FLOOR), **runes}})
+    line = {key: said(value) for key, value in FINALE.items()}
+    fetch = [line["keys"].format(spokes), *indented([line["out"], PICK, line["undo"]])]
+
+    def ladder(way: int | str) -> list[str]:
+        """A ladder ridden from its rune: `way` is the function's parameter, or 1 or -1 written in place."""
+        sides = [JUMP(-1, 2 * way), JUMP(1, 2 * way)] if isinstance(way, int) else [line["goleft"], line["goright"]]
+        return [line["loop"], *indented([line["left"], *indented(sides[:1]), line["other"], *indented(sides[1:])])]
+
+    def program(head: str | None = "head", up: list[str] | None = None, say: str = "", back: list[str] | None = None, ask: str = "") -> list[str]:
+        """The whole ride: the function (if any), the keys, the way up, the first answer, the way down, the second."""
+        function = [line[head], *indented(ladder("way"))] if head else []
+        first = [JUMP(*foot), *(up or [line["up"]]), say or line["say"], *jumping(round_up)]
+        second_ = [JUMP(*second), *(back or [line["down"]]), ask or line["ask"], *jumping(round_down)]
+        return [*function, *fetch, *first, *second_, JUMP(*last)]
+
+    first_up, first_down = ways[0]
+    return {
+        "level": {"map": boards[0]["map"], "legend": {**PIT, **boards[0]["legend"]}, "variants": boards[1:]},
+        "open": {"map": opened[0]["map"], "legend": {**PIT, **opened[0]["legend"]}, "variants": opened[1:]},
+        "reference": program(),
+        "wrong": {
+            "typed": program(
+                head=None,
+                up=jumping([(side, 2) for side in first_up]),
+                say=line["typed"].format(max(satchels[0])),
+                back=jumping([(side, -2) for side in first_down]),
+                ask=line["typed"].format(named[0] in satchels[0]),
+            ),
+            "last": program(say=line["last"]),
+            "nodefault": program(head="bare"),
+            "upagain": program(back=[line["up"]]),
+            "inline": program(head=None, up=ladder(1), back=ladder(-1)),
+        },
+        "shape": f"{len(roads)} boards on a frame of {size}, ladders of {heights} jumps",
+        "fills": {},
+        "lengths": [len(road) - 1 for road in roads],
+    }
+
+
+MAKERS = {"written": written, "back": out_and_back, "stair": stair, "roll": roll_call, "finale": finale}
 
 # -- the challenges ---------------------------------------------------------------------------------------
 
@@ -442,6 +571,41 @@ LEVELS = [
         "note": "Gur ersrerapr whzcf gb rnpu fgbar, phgf gur ehar'f grkg jvgu fcyvg() naq nccraqf n cnve gb n yvfg: gur ahzore svefg, ghearq jvgu vag(), gura gur anzr. "
         "Nsgre gur ynfg whzc, gb gur tbny, vg ybbcf bire fbegrq() bs gung yvfg, juvpu chgf gur cnvef va beqre ol gurve ahzoref, naq ohvyqf gur yvfg bs anzrf vg ergheaf: {yvarf} yvarf. "
         "Jvgubhg vag() gur ahzoref jbhyq or grkg, naq grkg vf chg va beqre yrggre ol yrggre, fb 12 jbhyq pbzr orsber 7.",
+    },
+    {
+        "id": "knights-tour-05",
+        "set": SET["set"],
+        "difficulty": 5,
+        "draws_on": [4, 6, 7, 8],
+        "kind": "finale",
+        "seed": 5405,
+        "title": "The Knight's Tour",
+        "trains": "Everything the knight has learned, in one ride: a list of pairs, the satchel, text cut into words, and one function used twice",
+        "brief": "The finale, in three parts. Three numbered keys lie round the start, each one jump out: the same jumps on every board, but never the same numbers. "
+        "One jump on, a rune spells the way up a ladder, left or right for each jump, two squares up every time. At the top a guard asks for your largest key. "
+        "Past his gate a second rune spells a ladder back down. The last stone down has a rune that names a key, and the guard beside it asks whether that key is in your satchel. "
+        "Lines are short: the limit asks for a function.",
+        "api": ["jump", "read", "pick_up", "inventory"],
+        "ladders": [(2, 3), (3, 2), (3, 3)],
+        "slack": 1,
+        "hint3": [
+            "said",
+            "Bar shapgvba sbe obgu ynqqref, naq gur gjb nafjref:\nqrs pyvzo(jnl=1):\n    sbe jbeq va xavtug.ernq().fcyvg():\n        ...\n\npyvzo()\ncevag(znk(...))\n...\npyvzo(-1)\ncevag(... va xavtug.vairagbel)",
+        ],
+        "wrong": ["typed", "last", "nodefault", "upagain", "inline"],
+        "hints": [
+            "Guerr cnegf: gur xrlf ebhaq gur fgneg, n ynqqre hc gb gur svefg thneq, naq n ynqqre onpx qbja gb gur frpbaq. "
+            "Jung fgnlf gur fnzr ba rirel obneq, naq jung qbrf lbhe pbqr unir gb svaq bhg?",
+            "Gur xrlf yvr gur fnzr whzcf sebz gur fgneg ba rirel obneq: n sbe ybbc bire n yvfg bs cnvef srgpurf gurz, bhg naq onpx. "
+            "Obgu ynqqref ner jevggra ba gur ehar ng gurve sbbg, yrsg be evtug sbe rnpu whzc, fb bar shapgvba pna evqr obgu: "
+            "tvir vg n cnenzrgre gung vf 1 sbe hc naq -1 sbe qbja, jvgu n qrsnhyg, naq zhygvcyl gur whzc'f frpbaq ahzore ol vg. "
+            "znk() svaqf gur ynetrfg xrl va gur fngpury, naq va fnlf jurgure n ahzore vf va n yvfg: cevag jung vg tvirf. "
+            "Gur frpbaq thneq'f ehar ubyqf grkg, fb ghea vg vagb n ahzore svefg.",
+        ],
+        "note": "Gur ersrerapr srgpurf gur guerr xrlf jvgu n sbe ybbc bire n yvfg bs cnvef. Bar shapgvba evqrf n ynqqre sebz gur ehar ng vgf sbbg; "
+        "vgf cnenzrgre vf 1 be -1, jvgu n qrsnhyg bs 1, naq zhygvcyvrf rnpu whzc'f frpbaq ahzore, fb gur fnzr obql pyvzof hc naq qbja. "
+        "Gur svefg thneq trgf znk() bs gur fngpury, gur frpbaq jurgure gur ehar'f ahzore vf va vg: {yvarf} yvarf. "
+        "Jvgu obgu ynqqref jevggra bhg va cynpr vg vf {vayvar} yvarf, bire gur yvzvg.",
     },
 ]
 

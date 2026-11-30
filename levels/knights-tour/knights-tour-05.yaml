@@ -1,0 +1,59 @@
+id: knights-tour-05
+set: knights-tour
+difficulty: 5
+draws_on: [4, 6, 7, 8]
+title: "The Knight's Tour"
+trains: "Everything the knight has learned, in one ride: a list of pairs, the satchel, text cut into words, and one function used twice"
+brief: "The finale, in three parts. Three numbered keys lie round the start, each one jump out: the same jumps on every board, but never the same numbers. One jump on, a rune spells the way up a ladder, left or right for each jump, two squares up every time. At the top a guard asks for your largest key. Past his gate a second rune spells a ladder back down. The last stone down has a rune that names a key, and the guard beside it asks whether that key is in your satchel. Lines are short: the limit asks for a function."
+piece: knight
+map: |
+  O O O O O O O O O O O
+  O O O O O O O O O O O
+  O O O O O . O O O O O
+  O O O . O O s O O O O
+  O O O O X O O O O O O
+  O O O O . O O . O O O
+  O O O O O O O O O O O
+  O O O O a . . O O G O
+  O O P O O O O O O O O
+  c O O O r O O k Y O O
+  O b O O O O O O O . O
+  O O O O O O O . O O O
+legend: {"O": "pit", "a": {"tile": "key", "name": 10}, "b": {"tile": "key", "name": 34}, "c": {"tile": "key", "name": 14}, "r": {"tile": "rune", "text": "right left"}, "s": {"tile": "rune", "text": "right left right"}, "k": {"tile": "rune", "text": "34"}, "X": {"tile": "gate", "question": "Halt! Which is the largest key in your satchel? Answer with its number.", "label": "largest", "passphrase": "34"}, "Y": {"tile": "gate", "question": "And the key the rune beside me names: is it in your satchel? Answer True or False.", "label": "held", "passphrase": "True"}}
+start: {"facing": "north"}
+api: ["jump", "read", "pick_up", "inventory"]
+constraints: {"max_lines": 24}
+par: {"lines": 23}
+hints:
+- "Three parts: the keys round the start, a ladder up to the first guard, and a ladder back down to the second. What stays the same on every board, and what does your code have to find out?"
+- "The keys lie the same jumps from the start on every board: a for loop over a list of pairs fetches them, out and back. Both ladders are written on the rune at their foot, left or right for each jump, so one function can ride both: give it a parameter that is 1 for up and -1 for down, with a default, and multiply the jump's second number by it. max() finds the largest key in the satchel, and in says whether a number is in a list: print what it gives. The second guard's rune holds text, so turn it into a number first."
+- "One function for both ladders, and the two answers:\ndef climb(way=1):\n    for word in knight.read().split():\n        ...\n\nclimb()\nprint(max(...))\n...\nclimb(-1)\nprint(... in knight.inventory)"
+variants:
+- map: |
+    O O O O O O . O O O O
+    O O O O . O O s O O O
+    O O O O O X O O O O O
+    O O O O O . . O O G O
+    O O O O O O O O O O O
+    O O O O . O O k Y O O
+    O O O O O O O O O . O
+    O O O . a O O . O O O
+    O O P O O O O O O O O
+    c O O O r O O O O O O
+    O b O O O O O O O O O
+    O O O O O O O O O O O
+  legend: {"a": {"tile": "key", "name": 22}, "b": {"tile": "key", "name": 35}, "c": {"tile": "key", "name": 17}, "r": {"tile": "rune", "text": "left right right"}, "s": {"tile": "rune", "text": "left right"}, "k": {"tile": "rune", "text": "35"}, "X": {"tile": "gate", "question": "Halt! Which is the largest key in your satchel? Answer with its number.", "label": "largest", "passphrase": "35"}, "Y": {"tile": "gate", "question": "And the key the rune beside me names: is it in your satchel? Answer True or False.", "label": "held", "passphrase": "True"}}
+- map: |
+    O O O O O O . O O O O
+    O O O O . O O s O O O
+    O O O O O X O O O O O
+    O O O O O . . O O O O
+    O O O O O O O O O O O
+    O O O O O O . . O O G
+    O O O O O O O O O O O
+    O O O O a . O O k Y O
+    O O P O O O O O O O .
+    c O O O r O O O . O O
+    O b O O O O O O O O O
+    O O O O O O O O O O O
+  legend: {"a": {"tile": "key", "name": 15}, "b": {"tile": "key", "name": 30}, "c": {"tile": "key", "name": 39}, "r": {"tile": "rune", "text": "right right left"}, "s": {"tile": "rune", "text": "left right right"}, "k": {"tile": "rune", "text": "11"}, "X": {"tile": "gate", "question": "Halt! Which is the largest key in your satchel? Answer with its number.", "label": "largest", "passphrase": "39"}, "Y": {"tile": "gate", "question": "And the key the rune beside me names: is it in your satchel? Answer True or False.", "label": "held", "passphrase": "False"}}
