@@ -252,7 +252,88 @@ def stair(spec: dict, rng: random.Random) -> dict | None:
     }
 
 
-MAKERS = {"written": written, "back": out_and_back, "stair": stair}
+# -- 4: stones with a name and a number, and the names wanted in the numbers' order -------------------------
+
+KNIGHTS = ["Bors", "Kay", "Gawain", "Percival", "Lancelot", "Galahad", "Tristan", "Bedivere", "Gareth", "Ector", "Lamorak", "Pellinore", "Yvain", "Lionel", "Dinadan", "Gaheris"]
+CALL = {  # challenge 4's fixed lines
+    "head": "qrs ebyy_pnyy(fgbarf, tbny):",
+    "empty": "ebyy = []",
+    "loop": "sbe k, l va fgbarf:",
+    "here": "urer_k, urer_l = xavtug.cbfvgvba",
+    "step": "xavtug.whzc(k - urer_k, l - urer_l)",
+    "words": "jbeqf = xavtug.ernq().fcyvg()",
+    "keep": "ebyy.nccraq((vag(jbeqf[1]), jbeqf[0]))",
+    "home": "k, l = tbny",
+    "names": "anzrf = []",
+    "each": "sbe ahzore, anzr va fbegrq(ebyy):",
+    "add": "anzrf.nccraq(anzr)",
+    "back": "erghea anzrf",
+    "asread": "sbe ahzore, anzr va ebyy:",
+    "text": "ebyy.nccraq((jbeqf[1], jbeqf[0]))",
+    "named": "ebyy.nccraq((jbeqf[0], vag(jbeqf[1])))",
+    "eachnamed": "sbe anzr, ahzore va fbegrq(ebyy):",
+    "typed": "erghea {}",
+}
+
+
+def by_number(names: list[str], numbers: list) -> list[str]:
+    return [name for _, name in sorted(zip(numbers, names, strict=True))]
+
+
+def mustered(rng: random.Random, count: int) -> tuple[list[str], list[int]]:
+    """`count` names and their numbers, in the order the stones are met. No lazier order gives the answer: as
+    they were read, by name, or by the numbers left as text."""
+    while True:
+        names, numbers = rng.sample(KNIGHTS, count), rng.sample(range(2, 40), count)
+        if by_number(names, numbers) not in (names, sorted(names), by_number(names, [str(number) for number in numbers])):
+            return names, numbers
+
+
+def roll_call(spec: dict, rng: random.Random) -> dict | None:
+    """The examiner calls with the places of a winding path's rune stones, in the path's order, and the place of
+    the goal, one jump past the last of them (a square is a rune or the goal, never both, and every call has to
+    end on the goal). Each rune holds a name and a number; the names are wanted back, lowest number first. Four
+    boards: the path, how many stones, the names and the numbers all differ."""
+    boards, calls, lengths = [], [], rng.sample(spec["lengths"], len(spec["lengths"]))
+    for n, count in enumerate(lengths, start=1):
+        plan = [f"j{at}" for at in range(count + 1)]
+        found = next((squares for chosen, squares in routes(rng, plan, spec["size"]) if len(set(chosen.values())) >= 3), None)
+        if found is None:
+            return None
+        squares, size = tight(found)
+        stones, (names, numbers) = squares[1:-1], mustered(rng, count)
+        runes = {RUNES[at]: {"tile": "rune", "text": f"{name} {number}"} for at, (name, number) in enumerate(zip(names, numbers, strict=True))}
+        boards.append({"map": board(squares, size, {stone: RUNES[at] for at, stone in enumerate(stones)}), "legend": runes})
+        calls.append({"args": [[list(stone) for stone in stones], {"tuple": list(squares[-1])}], "board": n, "returns": by_number(names, numbers)})
+    line = {key: said(value) for key, value in CALL.items()}
+    go = [line["here"], line["step"]]
+
+    def spell(keep: str = "keep", each: str = "each", answer: str = "") -> list[str]:
+        walk = [line["loop"], *indented([*go, line["words"], line[keep]]), line["home"], *go]
+        hand = [answer] if answer else [line["names"], line[each], *indented([line["add"]]), line["back"]]
+        return [line["head"], *indented([line["empty"], *walk, *hand])]
+
+    return {
+        "level": {
+            "map": boards[0]["map"],
+            "legend": {**PIT, **boards[0]["legend"]},
+            "variants": boards[1:],
+            "examine": {"function": "roll_call", "calls": calls},
+        },
+        "reference": spell(),
+        "wrong": {
+            "asread": spell(each="asread"),
+            "text": spell(keep="text"),
+            "byname": spell(keep="named", each="eachnamed"),
+            "typed": spell(answer=line["typed"].format(calls[0]["returns"])),
+        },
+        "shape": f"4 paths of {lengths} rune stones",
+        "fills": {},
+        "lengths": [count + 1 for count in lengths],
+    }
+
+
+MAKERS = {"written": written, "back": out_and_back, "stair": stair, "roll": roll_call}
 
 # -- the challenges ---------------------------------------------------------------------------------------
 
@@ -331,6 +412,36 @@ LEVELS = [
         "note": "Gur ersrerapr unf bar shapgvba, n syvtug: vg phgf gur ahzore bhg bs gur ehar jvgu fcyvg() naq vag(), pyvzof gung znal fgevqrf naq ergheaf gur ahzore. "
         "Gur cebtenz xrrcf n gbgny, pnyyf gur shapgvba va n juvyr ybbc hagvy gur gbc'f ehar, naq cevagf gur gbgny sbe gur thneq: {yvarf} yvarf. "
         "Jvgubhg gur shapgvba vg vf gjb yvarf fubegre.",
+    },
+    {
+        "id": "knights-tour-04",
+        "set": SET["set"],
+        "difficulty": 4,
+        "draws_on": [6, 7, 8],
+        "kind": "roll",
+        "seed": 5404,
+        "title": "Roll Call",
+        "trains": "A list of pairs built on the way, put in order, and taken apart again",
+        "brief": "Stones in a field, and on each a rune: a knight's name and a number. The examiner calls your spell roll_call with the places of the stones, "
+        "a list of (x, y) pairs in the order of the path, and then the place of the goal, one jump past the last stone. "
+        "It wants the names handed back as a list, the lowest number first.",
+        "api": ["jump", "read", "position"],
+        "lengths": [3, 4, 5, 6],
+        "size": (9, 9),
+        "hint3": [
+            "said",
+            "Gur cnvef, naq gur anzrf va beqre:\n    jbeqf = xavtug.ernq().fcyvg()\n    ebyy.nccraq((vag(...), ...))\n...\n    sbe ahzore, anzr va fbegrq(ebyy):\n        anzrf.nccraq(...)",
+        ],
+        "wrong": ["asread", "text", "byname", "typed"],
+        "hints": [
+            "Rnpu ehar ubyqf n anzr naq n ahzore. Gur rknzvare jnagf gur anzrf, ohg va gur beqre bs gur ahzoref: abg gur beqre lbhe xavtug ernqf gurz va.",
+            "fcyvg() phgf n ehar'f grkg vagb gjb jbeqf, naq vag() gheaf gur frpbaq vagb n ahzore. Xrrc gurz nf n cnve, gur ahzore svefg, naq nccraq rnpu cnve gb n yvfg. "
+            "fbegrq() chgf n yvfg bs cnvef va beqre ol gurve svefg inyhr. Gura ybbc bire gur fbegrq cnvef, hacnpx rnpu bar, naq ohvyq n arj yvfg bs gur anzrf nybar. "
+            "Gur tbny vf bar zber whzc, jbexrq bhg sebz vgf cynpr nf rnpu fgbar'f jnf.",
+        ],
+        "note": "Gur ersrerapr whzcf gb rnpu fgbar, phgf gur ehar'f grkg jvgu fcyvg() naq nccraqf n cnve gb n yvfg: gur ahzore svefg, ghearq jvgu vag(), gura gur anzr. "
+        "Nsgre gur ynfg whzc, gb gur tbny, vg ybbcf bire fbegrq() bs gung yvfg, juvpu chgf gur cnvef va beqre ol gurve ahzoref, naq ohvyqf gur yvfg bs anzrf vg ergheaf: {yvarf} yvarf. "
+        "Jvgubhg vag() gur ahzoref jbhyq or grkg, naq grkg vf chg va beqre yrggre ol yrggre, fb 12 jbhyq pbzr orsber 7.",
     },
 ]
 
