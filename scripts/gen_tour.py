@@ -20,8 +20,23 @@ import random
 from itertools import islice, permutations
 
 from gen_mastery import list_set
-from gen_satchel import FLOOR, PICK, PIT, TRIES, Pos, alone, back, keys_of, on
-from gen_spellbook import JUMP, RUNES, SIDE, board, fits, indented, jumping, laid, routes, snake, tight, writers
+from gen_satchel import FLOOR, PICK, PIT, ROUNDS, TRIES, Pos, alone, back, keys_of, on
+from gen_spellbook import (
+    COUNTED,
+    FOR,
+    JUMP,
+    RUNES,
+    SIDE,
+    board,
+    fits,
+    indented,
+    jumping,
+    laid,
+    routes,
+    snake,
+    tight,
+    writers,
+)
 from levelgen import main, said
 
 from rankfile.world import KNIGHT_JUMPS
@@ -154,7 +169,90 @@ def out_and_back(spec: dict, rng: random.Random) -> dict | None:
     }
 
 
-MAKERS = {"written": written, "back": out_and_back}
+# -- 3: a stair of flights, and a guard who asks for the count ---------------------------------------------
+
+IN_ALL = "Halt! How many strides did you make in all? Answer with the number."
+TOP = "The top."
+STAIR = {  # challenge 3's fixed lines
+    "head": "qrs syvtug():",
+    "count": "fgevqrf = vag(xavtug.ernq().fcyvg()[1])",
+    "back": "erghea fgevqrf",
+    "zero": "gbgny = 0",
+    "while": 'juvyr xavtug.ernq().fgnegfjvgu("Pyvzo"):',
+    "add": "gbgny += syvtug()",
+    "say": "cevag(gbgny)",
+    "call": "syvtug()",
+    "one": "gbgny += 1",
+    "raw": "fgevqrf = xavtug.ernq().fcyvg()[1]",
+    "leak": "gbgny += fgevqrf",
+    "typed": "cevag({})",
+}
+
+
+def flight_text(strides: int) -> str:
+    """What the rune at a flight's foot says. (The reference's test is this sentence's first word.)"""
+    return f"Climb {strides} stride{'s' if strides > 1 else ''}."
+
+
+def stair(spec: dict, rng: random.Random) -> dict | None:
+    """One jump onto the first flight's foot, then flights of one stride (two jumps) over and over, each foot a
+    rune that says how many strides its flight takes; the next foot is where a flight ends. The last stone has
+    a rune that says it is the top. One jump off it, not one of the stride's, is a landing beside a guard's
+    gate: three jumps go round onto the gate, and the goal is one jump beyond. Four boards: the flights, their
+    strides and what they come to all differ.
+
+    The landing is there because the gate can't stand beside the top: a stair long enough to count runs along
+    a diagonal (nothing else fits the board), and each of the four squares beside a diagonal stair's top is a
+    jump from one of the two feet below it."""
+    while True:  # the flights first: no two boards come to the same, and no board's flights are all alike
+        flights = [[rng.randint(1, 3) for _ in range(count)] for count in rng.sample(spec["flights"], len(spec["flights"]))]
+        totals = [sum(counts) for counts in flights]
+        if len(set(totals)) == len(totals) and max(totals) <= spec["most"] and all(len(set(counts)) > 1 for counts in flights):
+            break
+    for _ in range(TRIES):
+        first, a, b, off, last = (rng.choice(KNIGHT_JUMPS) for _ in range(5))
+        around = rng.choice(ROUNDS)
+        paths = [laid([first, *[a, b] * total, off, *around, last]) for total in totals]
+        climbs = a[1] + b[1] > 0  # up the board: the runes say "Climb"
+        if climbs and off not in (a, b) and all(snake(path) and fits(path, (SIDE, SIDE)) for path in paths):
+            break
+    else:
+        return None
+    boards, opened = [], []
+    for counts, path in zip(flights, paths, strict=True):
+        squares, size = tight(path)
+        feet = {squares[1 + 2 * sum(counts[:at])]: RUNES[at] for at in range(len(counts))}
+        runes = {RUNES[at]: {"tile": "rune", "text": flight_text(strides)} for at, strides in enumerate(counts)} | {"T": {"tile": "rune", "text": TOP}}
+        drawn = board(squares, size, {**feet, squares[-6]: "T", squares[-2]: "X"})
+        boards.append({"map": drawn, "legend": {**runes, "X": {"tile": "gate", "question": IN_ALL, "passphrase": str(sum(counts))}}})
+        opened.append({"map": drawn, "legend": {**runes, "X": FLOOR}})
+    line = {key: said(value) for key, value in STAIR.items()}
+    stride, landing, home = jumping([a, b]), JUMP(*off), jumping([*around, last])
+
+    def flight(count: str, *after: str) -> list[str]:
+        return [line["head"], *indented([line[count], COUNTED, *indented(stride), *after])]
+
+    def program(function: list[str], *each: str) -> list[str]:
+        return [*function, line["zero"], JUMP(*first), line["while"], *indented(list(each)), landing, line["say"], *home]
+
+    typed = [code for strides in flights[0] for code in (FOR.format("i", strides), *indented(stride))]
+    return {
+        "level": {"map": boards[0]["map"], "legend": {**PIT, **boards[0]["legend"]}, "variants": boards[1:]},
+        "open": {"map": opened[0]["map"], "legend": {**PIT, **opened[0]["legend"]}, "variants": opened[1:]},
+        "reference": program(flight("count", line["back"]), line["add"]),
+        "wrong": {
+            "typed": [JUMP(*first), *typed, landing, line["typed"].format(totals[0]), *home],
+            "flights": program(flight("count", line["back"]), line["call"], line["one"]),
+            "text": program(flight("raw", line["back"]), line["add"]),
+            "leak": program(flight("count", line["leak"]), line["call"]),
+        },
+        "shape": f"4 stairs of {[len(counts) for counts in flights]} flights, {totals} strides in all",
+        "fills": {},
+        "lengths": [len(path) - 1 for path in paths],
+    }
+
+
+MAKERS = {"written": written, "back": out_and_back, "stair": stair}
 
 # -- the challenges ---------------------------------------------------------------------------------------
 
@@ -206,6 +304,33 @@ LEVELS = [
         ],
         "note": "Gur ersrerapr evqrf gur jnl bhg jvgu n sbe ybbc gung hacnpxf rnpu cnve, cvpxf hc gur xrl, naq pbhagf onpx qbja gur fnzr yvfg jvgu enatr() naq yra(), "
         "whzcvat rnpu cnve gur bgure jnl. Gura gur qbbe naq gur tbny: {yvarf} yvarf.",
+    },
+    {
+        "id": "knights-tour-03",
+        "set": SET["set"],
+        "difficulty": 3,
+        "draws_on": [2, 5, 6, 7],
+        "kind": "stair",
+        "seed": 5403,
+        "title": "The Long Stair",
+        "trains": "A while loop over flights nobody counted, a number cut from each rune, and a running total",
+        "brief": "A stair of flights, one jump from where your knight stands. A rune at the foot of each flight says how many strides it takes, "
+        "and a stride is the same two jumps every time. How many flights there are differs from board to board: the rune on the stair's last stone says you are at the top. "
+        "One jump from the top a stone stands beside a guard's gate, and the guard asks how many strides you made in all.",
+        "api": ["jump", "read"],
+        "flights": [2, 3, 3, 4],
+        "most": 6,
+        "hint3": ["said", "Gur ybbc, naq gur gbgny:\ngbgny = 0\n...\njuvyr xavtug.ernq().fgnegfjvgu(...):\n    gbgny += ...\ncevag(gbgny)"],
+        "wrong": ["typed", "flights", "text", "leak"],
+        "hints": [
+            "Rirel syvtug'f ehar tvirf n ahzore, naq gur gbc'f ehar tvirf abar. Gur fgevqr arire punatrf: bayl ubj znal gvzrf, naq ubj znal syvtugf.",
+            "N juvyr ybbc xrrcf tbvat nf ybat nf vgf grfg vf gehr: urer, nf ybat nf gur ehar haqre gur xavtug fgnegf n syvtug. "
+            "Phg gur ahzore bhg bs gur ehar'f grkg naq ghea vg vagb n ahzore jvgu vag(). Xrrc n gbgny sebz orsber gur ybbc, naq nqq rnpu syvtug'f fgevqrf gb vg. "
+            "Gur thneq jnagf gur gbgny: cevag vg sebz gur fgbar orfvqr gur tngr.",
+        ],
+        "note": "Gur ersrerapr unf bar shapgvba, n syvtug: vg phgf gur ahzore bhg bs gur ehar jvgu fcyvg() naq vag(), pyvzof gung znal fgevqrf naq ergheaf gur ahzore. "
+        "Gur cebtenz xrrcf n gbgny, pnyyf gur shapgvba va n juvyr ybbc hagvy gur gbc'f ehar, naq cevagf gur gbgny sbe gur thneq: {yvarf} yvarf. "
+        "Jvgubhg gur shapgvba vg vf gjb yvarf fubegre.",
     },
 ]
 
