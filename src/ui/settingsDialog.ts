@@ -3,7 +3,7 @@
 // Every change applies straight away through the settings store; there's no
 // Save button. The browser's <dialog> closes on Esc and keeps keyboard focus
 // inside while it's open; on close, focus goes back to where it was.
-import { SKIN_NAMES } from "../promotion";
+import { lastChapterOf, PROMOTIONS, SKIN_NAMES } from "../promotion";
 import { CODE_SIZES, SPEEDS, type CodeSize, type Piece, type Settings, type SettingsStore } from "../settings";
 import { sound, TRACKS } from "../sound";
 import { confirmStep, dialogHead, modal } from "./dialog";
@@ -107,6 +107,13 @@ function soundGroup(store: SettingsStore): { element: HTMLElement; sync: (settin
   };
 }
 
+/** "Chapter N": the last chapter of the tier whose promotion earns `piece`, the one to clear to unlock it. */
+function unlockingChapter(piece: string): string {
+  const promotion = PROMOTIONS.find((p) => p.to === piece);
+  const last = promotion && lastChapterOf(promotion.tier);
+  return last ? `Chapter ${last.chapter}` : "its chapter";
+}
+
 export class SettingsDialog {
   readonly element: HTMLDialogElement;
   private readonly inputs: HTMLInputElement[] = [];
@@ -189,7 +196,7 @@ export class SettingsDialog {
       const label = input.closest("label");
       label?.classList.toggle("locked", locked);
       label?.querySelector(".lock-note")?.remove();
-      if (locked) label?.append(h("small", { class: "lock-note" }, " locked until Chapter 6 is cleared"));
+      if (locked) label?.append(h("small", { class: "lock-note" }, ` locked until ${unlockingChapter(input.value)} is cleared`));
     }
   }
 

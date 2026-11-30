@@ -983,13 +983,13 @@ export default async function uiChecks({ browser: b, base, root, check }) {
     b.evaluate(`(() => { const r = document.querySelector('input[name="setting-piece"][value="${value}"]'); return { checked: r.checked, disabled: r.disabled }; })()`);
 
   const storedPiece = () => b.evaluate(`JSON.parse(localStorage.getItem(${JSON.stringify(SETTINGS_KEY)}) ?? '{}').piece ?? null`);
-  /** Settings → Piece as the dialog shows it: each radio's value, own label words (without the lock note), state and note, and the hint. */
+  /** Settings → Piece as the dialog shows it: each radio's value, own label words (without the lock note), state and note (and its text), and the hint. */
   const pieceGroup = () =>
     b.evaluate(`(() => {
       const radios = [...document.querySelectorAll('input[name="setting-piece"]')];
       const own = (r) => { const copy = r.closest('label').cloneNode(true); copy.querySelector('.lock-note')?.remove(); return copy.textContent.trim(); };
       return {
-        radios: radios.map((r) => ({ value: r.value, label: own(r), checked: r.checked, disabled: r.disabled, note: !!r.closest('label').querySelector('.lock-note') })),
+        radios: radios.map((r) => ({ value: r.value, label: own(r), checked: r.checked, disabled: r.disabled, note: !!r.closest('label').querySelector('.lock-note'), noteText: r.closest('label').querySelector('.lock-note')?.textContent.trim() ?? '' })),
         hint: radios[0].closest('fieldset').querySelector('p')?.textContent ?? '',
       };
     })()`);
@@ -1010,21 +1010,26 @@ export default async function uiChecks({ browser: b, base, root, check }) {
     return "Auto, Pawn, Knight · Charger, Bishop · Prelate; Auto ticked; the hint's sentence";
   });
 
-  await check("M5.1: Settings → Piece: with nothing earned Auto and the pawn are open (no lock note) and the knight and bishop are locked; with Chapter 6 solved the knight opens and the bishop stays locked", async () => {
+  await check("M5.1: Settings → Piece: with nothing earned Auto and the pawn are open (no lock note) and the knight and bishop are locked, the knight's note naming Chapter 6 and the bishop's Chapter 8; with Chapter 6 solved the knight opens and the bishop stays locked, still naming Chapter 8", async () => {
     await keepingSettings(async () => {
       await startFresh("#/");
       await openSettings();
       const state = (group) => group.radios.map((r) => `${r.value}:${r.disabled ? "locked" : "open"}${r.note ? "+note" : ""}`).join(" ");
       const before = state(await pieceGroup());
       expect(before === "auto:open pawn:open knight:locked+note bishop:locked+note",`nothing earned: ${before}`);
+      const noteOf = (group, value) => group.radios.find((r) => r.value === value)?.noteText;
+      const first = await pieceGroup();
+      expect(noteOf(first, "knight") === "locked until Chapter 6 is cleared" && noteOf(first, "bishop") === "locked until Chapter 8 is cleared", `the notes: knight "${noteOf(first, "knight")}", bishop "${noteOf(first, "bishop")}"`);
       await b.evaluate(`document.querySelector('.settings-dialog').close()`);
       await setStorage("rank-and-file:progress", SOLVED_CHAPTER_6);
       await reloadAt("#/");
       await openSettings();
       const after = state(await pieceGroup());
+      const second = await pieceGroup();
       expect(after === "auto:open pawn:open knight:open bishop:locked+note",`Chapter 6 solved: ${after}`);
+      expect(noteOf(second, "bishop") === "locked until Chapter 8 is cleared", `Chapter 6 solved, the bishop's note: "${noteOf(second, "bishop")}"`);
     });
-    return "nothing earned: auto and pawn open, knight and bishop locked with their notes; Chapter 6 solved: knight open, bishop still locked with its note";
+    return "nothing earned: auto and pawn open, knight and bishop locked, noting Chapter 6 and Chapter 8; Chapter 6 solved: knight open, bishop still locked, noting Chapter 8";
   });
 
   await check("QA-052: Reset progress puts Settings → Piece back to Auto, and the open dialog shows it", async () => {

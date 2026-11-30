@@ -5,6 +5,7 @@
 import type { Facing } from "../py/protocol";
 import { BoardView } from "./board";
 import { contrastRatio } from "../contrast";
+import { SKIN_NAMES } from "../promotion";
 import { h } from "./dom";
 import { crown, enemy, goal, hero, tile, type EnemyKind, type Skin, type TileName } from "./sprites";
 import { listControls } from "./listControls";
@@ -12,6 +13,7 @@ import { svg } from "./svg";
 import { EVENTS, LEVEL, STATES, state } from "./styleguideSample";
 import { difficultyTag, tierTag } from "./tags";
 
+const SKINS = Object.keys(SKIN_NAMES) as Skin[]; // pawn, knight, bishop: the hero sheet and the "piece:" button
 const FACINGS: Facing[] = ["north", "east", "south", "west"];
 const FOES: Array<[string, EnemyKind]> = [
   ["rook", "rook"],
@@ -100,7 +102,7 @@ export function mountStyleguide(main: HTMLElement): () => void {
       h("div", { class: "tags" }, ...[1, 2, 3, 4, 5].map(difficultyTag), tierTag("pawn"), tierTag("knight")),
       listControls("styleguide", ["pawn", "knight"], () => {}).element,
       h("h3", {}, "The hero, facing each way"),
-      h("div", { class: "sg-sheet" }, ...FACINGS.map((face) => figure(`pawn, ${face}`, () => hero("pawn", face))), ...FACINGS.map((face) => figure(`knight, ${face}`, () => hero("knight", face)))),
+      h("div", { class: "sg-sheet" }, ...SKINS.flatMap((name) => FACINGS.map((face) => figure(`${name}, ${face}`, () => hero(name, face))))),
       h("h3", {}, "Enemies at rest, mid-break and snapping back"),
       h("div", { class: "sg-sheet" }, ...FOES.flatMap(([label, kind]) => (["rest", "break", "snap"] as const).map((frame) => figure(`${label}, ${frame}`, () => enemy(kind, frame))))),
       h("h3", {}, "Tiles, the goal and the crowns"),
@@ -110,7 +112,7 @@ export function mountStyleguide(main: HTMLElement): () => void {
   const button = (label: string, onClick: () => void) => h("button", { class: "btn btn-small", onClick }, label);
   const all = (fn: (view: BoardView) => void) => boards.forEach(fn);
   const skinButton = button("piece: pawn", () => {
-    skin = skin === "pawn" ? "knight" : "pawn";
+    skin = SKINS[(SKINS.indexOf(skin) + 1) % SKINS.length]!;
     skinButton.textContent = `piece: ${skin}`;
     all((view) => view.setSkin(skin));
   });
