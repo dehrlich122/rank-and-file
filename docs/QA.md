@@ -2073,6 +2073,26 @@ he played the level, asked for the gates' words and for nothing about its size. 
   with 1.9 px between them, so eight characters are about 3 px each. The words are there and they fit; they
   are small because that board is (about 31 px a square beside the satchel).
 
+## Session 22 — 2026-12-05 · M5.4 QA1, the promotion to bishop and The Knight's Tour (`m5-4-promotion-and-mastery`, PR #30)
+
+The designer's look at the second promotion, the bishop skin and the Knight tier's five challenges. **QA1 passed
+with nothing to fix** *(Designer, 2026-12-05)*: he answered the PR's seven questions, each "as built"
+(`docs/M5/M5.4.md`, "QA1's answers"):
+
+- The skin keeps its name, "Prelate".
+- The Prelate's lit marks reach about 2 px past its outline facing east or west (the review's finding):
+  "leave them."
+- The Tier filter set by a "this tier's challenges" link stays for the visit: "that's fine."
+- "Hardest first" sorts inside each set: yes.
+- The new set's "0 of 5 solved" wraps under its heading: "leave it."
+- The set's three departures from its sketches (a landing in challenge 3, a second value from challenge 4's
+  examiner, a second guard and a limit of par + 1 in the finale): yes, each is clear and the finale is a finale.
+- The finale's gate labels, "largest" and "held": kept.
+
+No finding, so no QA item *(the orchestrator's reading: he raised nothing beyond the seven answers; the
+hand-test list's other items were not answered one by one)*. By decision 9 of the spec there is no `/simplify`
+pipeline for this milestone, so nothing changed after QA1 and the retest list is empty.
+
 ---
 
 ## Queued work
