@@ -7,6 +7,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { sleep } from "./cdp.mjs";
+import { expect } from "./suite.mjs";
 
 export const BUTTONS = ".playback-buttons button"; // back to start, step back, play, step forward, jump to end
 const playbackButton = (index) => `document.querySelectorAll('${BUTTONS}')[${index}]`;
@@ -240,6 +241,44 @@ export function lessonHelpers(browser, openLevel) {
           cardCodes: card ? card.querySelectorAll('code').length : 0,
         };
       })()`);
+    },
+  };
+}
+
+/** What the editor and Sandbox checks assert about the page as a whole: no console errors, no progress made. */
+export function hygieneHelpers(browser) {
+  /** The progress facts: the solved-level count and the lesson-level entries in the curriculum's progress. */
+  const progressFacts = () =>
+    browser.evaluate(`(() => { let p = {}; try { p = JSON.parse(localStorage.getItem('rank-and-file:progress') ?? '{}') ?? {}; } catch {} const e = Object.entries(p);
+      return { solved: e.filter(([, v]) => v && v.stars > 0).length, lessons: e.filter(([k]) => /^ch\\d/.test(k)).length }; })()`);
+  return {
+    /** How many errors (exceptions, `console.error`, `log.error`) the console logged since `since`, the log's length at that point. */
+    consoleErrors: (since) => browser.logs.slice(since).filter((line) => /\[exception\]|\[console\.error\]|\[log\.error\]/.test(line)).length,
+    /** Fails unless there is no progress: no solved level and no lesson entry. */
+    expectNoProgress: async (when) => {
+      const p = await progressFacts();
+      expect(p.solved === 0 && p.lessons === 0, `${when}: progress has ${p.solved} solved levels and ${p.lessons} lesson entries`);
+    },
+  };
+}
+
+/** The level editor's properties panel (also the Sandbox's board editor): its tabs, its fields, and the Piece field. */
+export function propsHelpers(browser) {
+  const openTab = (name) => browser.evaluate(`[...document.querySelectorAll('.props .tab')].find((t) => t.textContent === ${JSON.stringify(name)}).click()`);
+  /** The field labelled `label`, as an expression for the page. */
+  const fieldBox = (label) => `[...document.querySelectorAll('.props .field')].find((f) => f.querySelector(':scope > .field-label')?.textContent === ${JSON.stringify(label)})`;
+  /** Wait for the heading over the abilities ("The <piece> can") to name the piece; `what` names the wait in a failure. */
+  const waitPieceHeading = (name, what = `the heading to say the ${name.toLowerCase()}`) =>
+    browser.waitFor(`document.querySelector('[data-field="api"] legend')?.textContent === 'The ${name.toLowerCase()} can'`, 30_000, what);
+  return {
+    openTab,
+    fieldBox,
+    waitPieceHeading,
+    /** Choose a piece in the Level tab's Piece field, and wait for the heading over the abilities to follow it. */
+    async pickPiece(name) {
+      await openTab("Level");
+      await browser.evaluate(`(() => { const s = ${fieldBox("Piece")}.querySelector('select'); s.selectedIndex = [...s.options].findIndex((o) => o.text === ${JSON.stringify(name)}); s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await waitPieceHeading(name);
     },
   };
 }
