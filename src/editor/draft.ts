@@ -16,6 +16,8 @@ export interface Cell {
   every?: number; // a timed gate: opens and shuts every this many ticks...
   open?: number; // ...and is open for this many of them
   clock?: Clock; // a timed gate's clock
+  name?: string | number; // a key's name, as the file gave it (text stays text, a number stays a number)
+  key?: string | number; // the name of the key a door wants
   symbol?: string; // the legend symbol this square had in the file it came from, kept where it can be
 }
 
@@ -60,7 +62,7 @@ export interface Draft {
   extra: Record<string, unknown>; // the level file's other keys, kept as they were
 }
 
-export const DETAIL_KEYS = ["text", "passphrase", "question", "label", "every", "open", "clock"] as const;
+export const DETAIL_KEYS = ["text", "passphrase", "question", "label", "every", "open", "clock", "name", "key"] as const;
 export const FACINGS: Facing[] = ["north", "east", "south", "west"];
 export const ENEMY_KINDS: Array<Enemy["kind"]> = ["patrol", "chaser", "rook", "bishop"];
 /** The enemy keys that are copied as they are (a route is squares, so it has its own handling). */
@@ -155,6 +157,8 @@ export function draftToLevelInfo(draft: Draft): LevelInfo {
     clock: cell.clock ?? "action",
     text: `A timed gate: open for ${cell.open ?? 2} of every ${cell.every ?? 0} ticks.`,
   }));
+  const keys = squares.filter(({ cell }) => cell.tile === "key").map(({ cell, pos }) => ({ pos, name: cell.name ?? "" }));
+  const doors = squares.filter(({ cell }) => cell.tile === "door").map(({ cell, pos }) => ({ pos, key: cell.key ?? "" }));
   return {
     id: draft.id,
     chapter: 0,
@@ -190,7 +194,10 @@ export function draftToLevelInfo(draft: Draft): LevelInfo {
       enemies: draft.enemies.map((enemy) => enemy.start),
       tick: 0,
       lost: null,
+      ...(keys.length || doors.length ? { inventory: [] } : {}), // the satchel is in the state only on a board with keys or doors
     },
+    ...(keys.length ? { keys } : {}),
+    ...(doors.length ? { doors } : {}),
     api: draft.api,
     ...NO_RULES,
   };

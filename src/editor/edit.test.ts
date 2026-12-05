@@ -28,6 +28,8 @@ describe("painting", () => {
     expect(gate.cells[1]![1]).toEqual({ tile: "gate", passphrase: "open sesame" });
     expect(newCell("timed_gate", ["every"])).toEqual({ tile: "timed_gate", every: 4 });
     expect(newCell("pit", [])).toEqual({ tile: "pit" });
+    expect(newCell("key", ["name"])).toEqual({ tile: "key", name: "key" });
+    expect(newCell("door", ["key"])).toEqual({ tile: "door", key: "key" });
   });
 
   it("painting floor clears a square", () => {
