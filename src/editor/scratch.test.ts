@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { memoryStorage } from "../storage.fake";
 import { draftToLevelData } from "./levelData";
 import { resize } from "./edit";
-import { scratch as sharedStore, ScratchStore, scratchStart } from "./scratch";
+import { followPiece, scratch as sharedStore, ScratchStore, scratchStart } from "./scratch";
 import { readStarter, setSolution, setStarter } from "./rules";
 import type { Draft } from "./draft";
 
@@ -127,6 +127,21 @@ describe("the starting code follows the piece", () => {
     const fresh = store.startOver(ABILITIES);
     expect(same(fresh, scratchStart(ABILITIES))).toBe(true);
     expect([fresh.piece, store.code()]).toEqual(["pawn", undefined]);
+  });
+});
+
+describe("followPiece", () => {
+  const knightsStarter = "# Try anything: change the board to make it yours.\nknight.jump(1, 2)\n";
+  it("gives an untouched starter the piece's, either way round", () => {
+    const pawn = scratchStart(ABILITIES);
+    expect(readStarter(followPiece({ ...pawn, piece: "knight" }))).toBe(knightsStarter);
+    expect(readStarter(followPiece({ ...followPiece({ ...pawn, piece: "knight" }), piece: "pawn" }))).toBe(readStarter(pawn));
+  });
+  it("leaves a starter the player changed alone, and a draft that already has its piece's", () => {
+    const own = setStarter({ ...scratchStart(ABILITIES), piece: "knight" }, "# mine\npawn.move()\n");
+    expect(followPiece(own)).toBe(own);
+    const pawn = scratchStart(ABILITIES);
+    expect(same(followPiece(pawn), pawn)).toBe(true);
   });
 });
 

@@ -553,6 +553,31 @@ export default async function freeChecks({ browser: b, base, root, check }) {
     return "the pawn's board and code are back";
   });
 
+  await check("M5.5: in the Sandbox's board editor, choosing the knight gives the Rules tab's Starter code the knight's at once, and one Undo brings the pawn and the pawn's starter back together", async () => {
+    const logs = b.logs.length;
+    /** Whether the Starter code field calls this piece and not the other (compared here, in Node: nothing of the code is shown). */
+    const starterIs = async (piece, other) => {
+      const value = await b.evaluate(`${sbxField("Starter code")}.querySelector('textarea').value`);
+      return new RegExp(`\\b${piece}\\.`).test(value) && !new RegExp(`\\b${other}\\.`).test(value);
+    };
+    await sandboxBoardFresh();
+    await sbxTab("Rules");
+    expect(await starterIs("pawn", "knight"), "a fresh Sandbox's starter is not the pawn's");
+    await sandboxPiece("Knight");
+    await sbxTab("Rules");
+    expect(await starterIs("knight", "pawn"), "the Starter code field still holds the pawn's after choosing the knight");
+    await clickButton("Undo", ".ed-toolbar");
+    await sbxTab("Level");
+    await b.waitFor(`document.querySelector('[data-field="api"] legend')?.textContent === 'The pawn can'`, 15_000, "one Undo to bring the pawn back");
+    await sleep(200);
+    await sbxTab("Rules");
+    expect(await starterIs("pawn", "knight"), "the starter did not come back with the pawn in the same Undo");
+    await sbxTab("Level");
+    expect(await b.evaluate(`${sbxField("Piece")}.querySelector('select').selectedOptions[0].text === 'Pawn'`), "the piece field is not the pawn after Undo");
+    expect(sbxNoisy(logs) === 0, "the console logged an error");
+    return "the starter followed the piece, and Undo took both back";
+  });
+
   // -- Skins ------------------------------------------------------------------------------------------------------
   /** One skin card's state: its classes, its Wear it button's label (null when it has none), and the status or "how" text. */
   const card = (piece) =>
