@@ -426,6 +426,133 @@ export default async function freeChecks({ browser: b, base, root, check }) {
     return "In this level it knows";
   });
 
+  // -- M5.5 (E2): the Sandbox as a knight --------------------------------------------------------------------------
+  // Only the board editor's own controls are used; no program text goes into a message (booleans are compared in Node or in the page).
+  const sbxNoisy = (since) => b.logs.slice(since).filter((line) => /\[exception\]|\[console\.error\]|\[log\.error\]/.test(line)).length;
+  const sbxProgress = () =>
+    b.evaluate(`(() => { let p = {}; try { p = JSON.parse(localStorage.getItem('rank-and-file:progress') ?? '{}') ?? {}; } catch {} const e = Object.entries(p);
+      return { solved: e.filter(([, v]) => v && v.stars > 0).length, lessons: e.filter(([k]) => /^ch\\d/.test(k)).length }; })()`);
+  const sbxExpectNoProgress = async (when) => {
+    const p = await sbxProgress();
+    expect(p.solved === 0 && p.lessons === 0, `${when}: progress has ${p.solved} solved levels and ${p.lessons} lesson entries`);
+  };
+  const sbxField = (label) => `[...document.querySelectorAll('.props .field')].find((f) => f.querySelector(':scope > .field-label')?.textContent === ${JSON.stringify(label)})`;
+  const sbxTab = (name) => b.evaluate(`[...document.querySelectorAll('.props .tab')].find((t) => t.textContent === ${JSON.stringify(name)}).click()`);
+  /** The Sandbox's board editor on a fresh profile (nothing played, nothing saved), the engine's answer in. */
+  const sandboxBoardFresh = async () => {
+    await load("#/free/sandbox/board", { fresh: true });
+    await editorBoardReady();
+    await settled();
+  };
+  /** Choose a piece in the Level tab and wait for the heading over the abilities to follow it. */
+  async function sandboxPiece(name) {
+    await sbxTab("Level");
+    await b.evaluate(`(() => { const s = ${sbxField("Piece")}.querySelector('select'); s.selectedIndex = [...s.options].findIndex((o) => o.text === ${JSON.stringify(name)}); s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await b.waitFor(`document.querySelector('[data-field="api"] legend')?.textContent === 'The ${name.toLowerCase()} can'`, 15_000, `the heading to say the ${name.toLowerCase()}`);
+    await sleep(200);
+    await settled();
+  }
+  /** Back from the editor to the level screen. */
+  async function writeCode() {
+    await clickButton("Write code", ".ed-toolbar");
+    await sandboxReady();
+  }
+  /** Run the code as it stands (typing nothing): whether the piece moved, and whether an error card came up. */
+  async function runAsItStands() {
+    const piece = () => b.evaluate(`document.querySelector('.board-host .board .piece').style.transform`);
+    const before = await piece();
+    await b.evaluate(`document.querySelector('.level-right .btn-primary').click()`);
+    await b.waitFor(`!!document.querySelector('.outcome-host .outcome')`, 60_000, "the outcome card");
+    await sleep(150);
+    return { moved: before !== (await piece()), error: await exists(".outcome-host .error-detail") };
+  }
+  const sbxRings = () => b.evaluate(`document.querySelectorAll('.board-host .board .landings *').length`);
+  /** Whether the editor's code mentions the piece's name as a call, in Node: nothing of the code is returned. */
+  const callsPiece = async (name) => new RegExp(`\\b${name}\\.`).test(await editorText());
+
+  await check("M5.5: the Sandbox as a knight, with no progress: choosing the knight on its board and writing code shows a knight, the untouched starting code has followed the piece, and it runs", async () => {
+    const logs = b.logs.length;
+    await sandboxBoardFresh();
+    await sbxExpectNoProgress("on opening the Sandbox's board");
+    await sandboxPiece("Knight");
+    await writeCode();
+    expect((await sbxRings()) > 0, "the level screen shows a knight (its landing squares)");
+    expect((await callsPiece("knight")) && !(await callsPiece("pawn")), "the starting code has not followed the piece");
+    const run = await runAsItStands();
+    expect(!run.error, "running the starting code as it stands raised an error");
+    expect(run.moved, "running the starting code did not move the piece");
+    await sbxExpectNoProgress("after running in the Sandbox");
+    expect(sbxNoisy(logs) === 0, "the console logged an error");
+    return "a knight, its code followed, it ran";
+  });
+
+  await check("M5.5: a starter code the player changed, and code typed on the level screen, are left exactly as written when the Sandbox's piece is changed", async () => {
+    const logs = b.logs.length;
+    const mine = "# mine\npawn.move()\n";
+    const typed = "# typed on the level screen\nknight.jump(2, 1)\n";
+    await sandboxBoardFresh();
+    // a starter changed in the Rules tab stays when the piece becomes the knight's
+    await sbxTab("Rules");
+    await b.evaluate(`(() => { const t = ${sbxField("Starter code")}.querySelector('textarea'); t.focus(); t.value = ${JSON.stringify(mine)}; t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await sleep(200);
+    await sandboxPiece("Knight");
+    await sbxTab("Rules");
+    expect(await b.evaluate(`${sbxField("Starter code")}.querySelector('textarea').value === ${JSON.stringify(mine)}`), "the changed starter in the Rules tab is not as typed");
+    await writeCode();
+    expect((await editorText()) === mine, "the level screen does not begin with the changed starter");
+    // code typed on the level screen stays when the piece changes back and forth
+    await setCode(typed);
+    await sleep(300);
+    await b.evaluate(`document.querySelector('.level-right .toolbar a[href="#/free/sandbox/board"]').click()`);
+    await editorBoardReady();
+    await settled();
+    await sandboxPiece("Pawn");
+    await writeCode();
+    expect((await editorText()) === typed, "the typed code was touched when the piece changed to the pawn");
+    await b.evaluate(`document.querySelector('.level-right .toolbar a[href="#/free/sandbox/board"]').click()`);
+    await editorBoardReady();
+    await settled();
+    await sandboxPiece("Knight");
+    await writeCode();
+    expect((await editorText()) === typed, "the typed code was touched when the piece changed to the knight");
+    await load("#/free/sandbox");
+    await sandboxReady();
+    expect((await editorText()) === typed, "the typed code is not there after a reload");
+    expect(sbxNoisy(logs) === 0, "the console logged an error");
+    return "starter and typed code both kept";
+  });
+
+  await check("M5.5: Start over in the Sandbox's editor, confirmed, brings back the pawn's board and a starting code that runs as a pawn's", async () => {
+    const logs = b.logs.length;
+    const typed = "# typed before starting over\nknight.jump(2, 1)\n";
+    await sandboxBoardFresh();
+    await sandboxPiece("Knight");
+    await writeCode();
+    await setCode(typed);
+    await sleep(300);
+    await b.evaluate(`document.querySelector('.level-right .toolbar a[href="#/free/sandbox/board"]').click()`);
+    await editorBoardReady();
+    await settled();
+    await sbxTab("Level");
+    expect(await b.evaluate(`${sbxField("Piece")}.querySelector('select').selectedOptions[0].text === 'Knight'`), "the Sandbox's board is the knight's before starting over");
+    await clickButton("Start over", ".ed-toolbar");
+    await b.waitFor(`document.querySelector('.ed-confirm .confirm-step')`, 15_000, "the question");
+    await clickButton("Yes, start over", ".ed-confirm");
+    await b.waitFor(`document.querySelector('[data-field="api"] legend')?.textContent === 'The pawn can'`, 15_000, "the pawn's board");
+    await sleep(200);
+    await settled();
+    expect(await b.evaluate(`${sbxField("Piece")}.querySelector('select').selectedOptions[0].text === 'Pawn'`), "the piece field is not the pawn's after starting over");
+    await writeCode();
+    expect((await sbxRings()) === 0, "the level screen still shows a knight's landing squares");
+    expect((await editorText()) !== typed, "the code typed before starting over is still there");
+    expect((await callsPiece("pawn")) && !(await callsPiece("knight")), "the starting code is not the pawn's");
+    const run = await runAsItStands();
+    expect(!run.error, "the starting code raised an error");
+    expect(run.moved, "the starting code did not move the pawn");
+    expect(sbxNoisy(logs) === 0, "the console logged an error");
+    return "the pawn's board and code are back";
+  });
+
   // -- Skins ------------------------------------------------------------------------------------------------------
   /** One skin card's state: its classes, its Wear it button's label (null when it has none), and the status or "how" text. */
   const card = (piece) =>
