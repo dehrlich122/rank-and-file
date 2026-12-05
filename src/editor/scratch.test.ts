@@ -4,7 +4,8 @@ import { memoryStorage } from "../storage.fake";
 import { draftToLevelData } from "./levelData";
 import { resize } from "./edit";
 import { scratch as sharedStore, ScratchStore, scratchStart } from "./scratch";
-import { setSolution } from "./rules";
+import { readStarter, setSolution, setStarter } from "./rules";
+import type { Draft } from "./draft";
 
 const KEY = "rank-and-file:sandbox";
 const ABILITIES = ["move", "turn_left", "turn_right", "look"];
@@ -82,6 +83,50 @@ describe("a round trip", () => {
     new ScratchStore(storage).save(scratchStart(ABILITIES));
     expect(storage.getItem("rank-and-file:editor")).toBeNull();
     expect(sharedStore).toBeInstanceOf(ScratchStore);
+  });
+});
+
+describe("the starting code follows the piece", () => {
+  const starterOf = (draft: Draft) => readStarter(draft);
+  const reload = (piece: string, from = scratchStart(ABILITIES)) => {
+    const store = new ScratchStore(memoryStorage());
+    store.save({ ...from, piece });
+    return store.load(ABILITIES);
+  };
+
+  it("is the knight's once the piece is the knight, and the pawn's again when changed back", () => {
+    const pawn = starterOf(scratchStart(ABILITIES));
+    const storage = memoryStorage();
+    const store = new ScratchStore(storage);
+    store.save({ ...scratchStart(ABILITIES), piece: "knight" });
+    const knight = store.load(ABILITIES);
+    expect(starterOf(knight)).toBe("# Try anything: change the board to make it yours.\nknight.jump(1, 2)\n");
+    store.save({ ...knight, piece: "pawn" });
+    expect(starterOf(store.load(ABILITIES))).toBe(pawn);
+  });
+
+  it("leaves a starter the player changed alone through a piece change, a save and a load", () => {
+    const own = setStarter(scratchStart(ABILITIES), "# mine\npawn.move()\n");
+    expect(starterOf(reload("knight", own))).toBe("# mine\npawn.move()\n");
+    expect(starterOf(reload("pawn", own))).toBe("# mine\npawn.move()\n");
+  });
+
+  it("never touches the code kept apart from the level", () => {
+    const store = new ScratchStore(memoryStorage());
+    store.setCode("pawn.move()\n");
+    store.save({ ...scratchStart(ABILITIES), piece: "knight" });
+    expect(store.code()).toBe("pawn.move()\n");
+    store.save({ ...store.load(ABILITIES), piece: "pawn" });
+    expect(store.code()).toBe("pawn.move()\n");
+  });
+
+  it("start over gives the pawn's level and code, and clears what was kept", () => {
+    const store = new ScratchStore(memoryStorage());
+    store.save({ ...scratchStart(ABILITIES), piece: "knight" });
+    store.setCode("x");
+    const fresh = store.startOver(ABILITIES);
+    expect(same(fresh, scratchStart(ABILITIES))).toBe(true);
+    expect([fresh.piece, store.code()]).toEqual(["pawn", undefined]);
   });
 });
 
