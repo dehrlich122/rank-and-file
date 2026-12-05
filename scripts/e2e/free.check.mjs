@@ -7,7 +7,7 @@
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { sleep } from "./cdp.mjs";
-import { BUTTONS, buttonHelpers, hoverHelpers, levelHelpers, settingsHelpers } from "./helpers.mjs";
+import { BUTTONS, buttonHelpers, codexHelpers, hoverHelpers, levelHelpers, settingsHelpers } from "./helpers.mjs";
 import { expect } from "./suite.mjs";
 
 const SETTINGS = "rank-and-file:settings";
@@ -27,10 +27,11 @@ const corridor = (title) => ({
 });
 
 export default async function freeChecks({ browser: b, base, root, check }) {
-  const { setCode, editorText, solution, withoutExpectLine, openLevel } = levelHelpers(b, base, root);
+  const { setCode, editorText, solution, withoutExpectLine, openLevel, codexTab } = levelHelpers(b, base, root);
   const { clickButton, hasButton } = buttonHelpers(b);
   const { wordAt, hover, hoverAway } = hoverHelpers(b);
   const { keepingSettings } = settingsHelpers(b);
+  const { readCodex } = codexHelpers(b);
   const text = (selector) => b.evaluate(`document.querySelector(${JSON.stringify(selector)})?.textContent ?? ''`);
   const exists = (selector) => b.evaluate(`!!document.querySelector(${JSON.stringify(selector)})`);
   const goto = (hash) => b.evaluate(`location.hash = ${JSON.stringify(hash)}`);
@@ -86,15 +87,20 @@ export default async function freeChecks({ browser: b, base, root, check }) {
 
   /** Whether a filter row (the list controls) is on screen. */
   const filterRowShown = () => b.evaluate(`[...document.querySelectorAll('.list-controls-host, .list-controls')].some((e) => e.getClientRects().length > 0)`);
-  /** The Challenges page's rows, in screen order: the number, title, "Draws on" line and difficulty tag of each. */
-  const challengeRows = () =>
-    b.evaluate(`[...document.querySelectorAll('.ch-row')].map((a) => {
-      const tag = a.querySelector('.diff-tag');
-      return {
-        num: a.querySelector('.lrow-num').textContent, title: a.querySelector('.lrow-text strong').textContent, draws: a.querySelector('.lrow-text .muted').textContent,
-        step: Number(tag?.dataset.step), word: tag?.querySelector('code')?.textContent ?? '', pips: tag?.querySelectorAll('.diff-pip').length ?? 0, on: tag?.querySelectorAll('.diff-pip.on').length ?? 0,
-      };
-    })`);
+  /** The Challenges page's rows, in screen order: the number, title, "Draws on" line and difficulty tag of each. With a set's title, only that set's rows. */
+  const challengeRows = (setTitle = null) =>
+    b.evaluate(`(() => {
+      const wanted = ${JSON.stringify(setTitle)};
+      const list = wanted === null ? document : [...document.querySelectorAll('.set-head')].find((h) => h.querySelector('h2').textContent === wanted)?.nextElementSibling;
+      if (!list) throw new Error('no set called ' + wanted);
+      return [...list.querySelectorAll('.ch-row')].map((a) => {
+        const tag = a.querySelector('.diff-tag');
+        return {
+          num: a.querySelector('.lrow-num').textContent, title: a.querySelector('.lrow-text strong').textContent, draws: a.querySelector('.lrow-text .muted').textContent,
+          step: Number(tag?.dataset.step), word: tag?.querySelector('code')?.textContent ?? '', pips: tag?.querySelectorAll('.diff-pip').length ?? 0, on: tag?.querySelectorAll('.diff-pip.on').length ?? 0,
+        };
+      });
+    })()`);
 
   // -- the hub --------------------------------------------------------------------------------------------------
   await check("M4.4: the start menu's Free Play opens the hub: five rows with counts, crumbs 'Free Play', the heading focused", async () => {
@@ -158,7 +164,7 @@ export default async function freeChecks({ browser: b, base, root, check }) {
     expect(tag.includes("Pawn"), `tier tag: ${tag}`);
     expect((await text(".set-head")).includes("0 of 5 solved"), `the head: ${await text(".set-head")}`);
     expect(!(await text(".free-play")).includes("coming soon"), "the page still says coming soon");
-    const found = await challengeRows();
+    const found = await challengeRows("The Last Rank");
     expect(found.map((r) => r.num).join() === "1,2,3,4,5", `row numbers: ${found.map((r) => r.num)}`);
     expect(found.every((r) => r.title.length > 0 && r.draws.startsWith("Draws on ") && r.word.length > 0 && r.pips === 5), `a row lacks a title, a Draws on line or a difficulty tag: ${JSON.stringify(found.map((r) => [r.title.length, r.draws.length, r.word, r.pips]))}`);
     expect(found.every((r) => r.step >= 1 && r.step <= 5 && r.on === r.step), "a difficulty tag's pips do not match its step");
@@ -538,7 +544,7 @@ export default async function freeChecks({ browser: b, base, root, check }) {
   });
 
   // -- Pointers ---------------------------------------------------------------------------------------------------
-  await check("M4.4: the promotion screen and Lessons point to the Pawn tier's challenges in Free Play", async () => {
+  await check("M4.4: the promotion screen and Lessons point to the Pawn tier's challenges in Free Play, and Lessons has a row for each tier with challenges", async () => {
     await load("#/lessons", { fresh: true });
     await b.waitFor(`document.querySelector('.lessons .folder')`, 30_000, "Lessons");
     await setStorage("rank-and-file:progress", SOLVED_CHAPTER_6);
@@ -551,14 +557,17 @@ export default async function freeChecks({ browser: b, base, root, check }) {
     await load("#/lessons");
     await b.waitFor(`document.querySelector('.lessons .folder[data-chapter="6"]')`, 30_000, "Lessons");
     const next = await b.evaluate(`(() => {
-      const a = document.querySelector('.lessons a.tier-next');
+      const a = document.querySelector('.lessons .folder[data-chapter="6"]')?.nextElementSibling?.closest('a.tier-next');
       if (!a) return null;
       return { href: a.getAttribute('href'), text: a.textContent, after: a.previousElementSibling?.matches('.folder[data-chapter="6"]') ?? false, inList: !!a.closest('.folder'), count: document.querySelectorAll('.lessons a.tier-next').length };
     })()`);
     expect(next !== null, "no 'Next:' row in Lessons");
     expect(next.href === "#/free/challenges" && next.text.includes("Next: the Pawn tier's challenges, in Free Play"), `Lessons row: ${JSON.stringify(next)}`);
-    expect(next.after && !next.inList && next.count === 1, `the row follows Chapter 6's folder, outside it: ${JSON.stringify(next)}`);
-    return "promotion link, Lessons row";
+    // one row per tier with challenges (Pawn, Knight): the Pawn's follows Chapter 6's folder, the Knight's stands elsewhere
+    expect(next.after && !next.inList && next.count === 2, `the row follows Chapter 6's folder, outside it, and there is one per tier: ${JSON.stringify(next)}`);
+    const knight = await b.evaluate(`[...document.querySelectorAll('.lessons a.tier-next')].map((a) => a.textContent)`);
+    expect(knight.some((t) => t.includes("Next: the Knight tier's challenges, in Free Play")), `Lessons rows: ${JSON.stringify(knight)}`);
+    return "promotion link, Lessons rows for both tiers";
   });
 
   // -- Save to the repo (dev server only) -----------------------------------------------------------------------------
@@ -845,12 +854,15 @@ export default async function freeChecks({ browser: b, base, root, check }) {
     await b.waitFor(`document.querySelector('.set-head') && document.querySelector('.ch-row')`, 30_000, "the Challenges page");
   };
   const stepsOnScreen = () => b.evaluate(`[...document.querySelectorAll('.ch-row .diff-tag')].map((t) => Number(t.dataset.step))`);
+  /** Each set on the Challenges page with the difficulty steps of its rows, in screen order. */
+  const stepsBySet = () =>
+    b.evaluate(`[...document.querySelectorAll('.set-head')].map((head) => ({ title: head.querySelector('h2').textContent, steps: [...head.nextElementSibling.querySelectorAll('.ch-row .diff-tag')].map((t) => Number(t.dataset.step)) }))`);
   const numbersOnScreen = () => b.evaluate(`[...document.querySelectorAll('.ch-row .lrow-num')].map((n) => n.textContent).join()`);
 
-  await check("M4.5: the Difficulty and Tier filters narrow Challenges, Hardest first orders by difficulty (read from the rows), and the choices are put back", async () => {
+  await check("M4.5: the Difficulty and Tier filters narrow Challenges across both sets, Hardest first orders each set's rows by difficulty (read from the rows), and the choices are put back", async () => {
     await challengesPage({ fresh: true });
     const all = await stepsOnScreen();
-    expect(all.length === 5 && all.every((n) => n >= 1 && n <= 5), `difficulties on screen: ${all}`);
+    expect(all.length === 10 && all.every((n) => n >= 1 && n <= 5), `difficulties on screen: ${all}`);
     try {
       const wanted = all[0];
       await control("Difficulty", String(wanted));
@@ -862,23 +874,25 @@ export default async function freeChecks({ browser: b, base, root, check }) {
         expect((await stepsOnScreen()).length === 0 && (await text(".free-play")).includes("No challenges match these filters."), `Difficulty ${absent} (no challenge has it) did not say nothing matches`);
       }
       await control("Difficulty", "");
-      expect((await stepsOnScreen()).length === 5, "Any brings all five back");
+      expect((await stepsOnScreen()).length === 10, "Any brings all ten back");
       await control("Sort", "hardest");
       const hardest = await stepsOnScreen();
-      expect(hardest.length === 5 && hardest.every((n, i) => i === 0 || hardest[i - 1] >= n), `Hardest first: ${hardest}`);
-      expect((await numbersOnScreen()).split(",").sort().join() === "1,2,3,4,5", "Hardest first lost or repeated a row");
+      expect(hardest.length === 10, `Hardest first: ${hardest}`);
+      const inOrder = (sets, cmp) => sets.every(({ steps }) => steps.every((n, i) => i === 0 || cmp(steps[i - 1], n)));
+      expect(inOrder(await stepsBySet(), (a, n) => a >= n), `Hardest first, set by set: ${JSON.stringify(await stepsBySet())}`);
+      expect((await numbersOnScreen()).split(",").sort().join() === "1,1,2,2,3,3,4,4,5,5", "Hardest first lost or repeated a row");
       await control("Sort", "easiest");
       const easiest = await stepsOnScreen();
-      expect(easiest.every((n, i) => i === 0 || easiest[i - 1] <= n), `Easiest first: ${easiest}`);
+      expect(easiest.length === 10 && inOrder(await stepsBySet(), (a, n) => a <= n), `Easiest first, set by set: ${JSON.stringify(await stepsBySet())}`);
       await control("Tier", "pawn");
-      expect((await stepsOnScreen()).length === 5 && (await text(".set-head .tier-tag")).includes("Pawn"), "the Pawn tier filter dropped the Pawn set");
+      expect((await stepsOnScreen()).length === 5 && (await exists(".set-head")) && (await text(".set-head .tier-tag")).includes("Pawn"), "the Pawn tier filter dropped the Pawn set");
     } finally {
       await control("Tier", "");
       await control("Difficulty", "");
       await control("Sort", "order");
     }
-    expect((await numbersOnScreen()) === "1,2,3,4,5", `the order after putting the choices back: ${await numbersOnScreen()}`);
-    return `five rows, steps ${all}`;
+    expect((await numbersOnScreen()) === "1,2,3,4,5,1,2,3,4,5", `the order after putting the choices back: ${await numbersOnScreen()}`);
+    return `ten rows in two sets, steps ${all}`;
   });
 
   await check("M4.5: a challenge opens at #/challenge/<id>: its brief, the tier tag and difficulty in the Challenge panel, 'Draws on' chips that link to lessons, and no Learn tab", async () => {
@@ -924,20 +938,18 @@ export default async function freeChecks({ browser: b, base, root, check }) {
     })()`);
   const fitsColumn = (fit) => fit.over <= 0 && fit.card && fit.links.length > 0 && fit.links.every(Boolean);
 
-  await check("M4.5: solving The Toll Road with its reference earns three stars and offers 'Next challenge →'; Challenges and the hub then say '1 of 5 solved', kept over a reload; the last challenge offers 'Back to Free Play'", async () => {
-    await openChallenge(CHALLENGES[0], { fresh: true });
-    const r = await runChallenge(solution(CHALLENGES[0]));
+  /** Solve challenge `id` fresh with its reference (three stars), follow 'Next challenge →' and wait for `nextId` to open. */
+  const solveAndGoOn = async (id, nextId) => {
+    await openChallenge(id, { fresh: true });
+    const r = await runChallenge(solution(id));
     expect(r.head === "Solved!" && r.stars === 3, `${r.head}, ${r.stars} stars`);
     const next = r.links.find((l) => l.text === "Next challenge →");
-    expect(next?.href === `#/challenge/${CHALLENGES[1]}`, `links: ${JSON.stringify(r.links)}`);
+    expect(next?.href === `#/challenge/${nextId}`, `links: ${JSON.stringify(r.links)}`);
     await b.evaluate(`document.querySelector('.outcome-host a[href="${next.href}"]').click()`);
-    await b.waitFor(`location.hash === ${JSON.stringify(next.href)} && document.querySelector('.level[data-level-id="${CHALLENGES[1]}"] .board-host .board .piece')`, 60_000, "the next challenge");
-    const onPage = async () => {
-      const row = await b.evaluate(`(() => { const a = document.querySelector('.ch-row'); return { num: a.querySelector('.lrow-num').textContent, stars: a.querySelector('.card-stars').textContent }; })()`);
-      expect(row.num === "✓" && row.stars.startsWith("★★★"), `row 1: ${JSON.stringify(row)}`);
-      expect((await text(".set-head")).includes("1 of 5 solved"), `the head: ${await text(".set-head")}`);
-      expect((await b.evaluate(`document.querySelectorAll('.ch-row .lrow-num')[1].textContent`)) === "2", "row 2 should still be unsolved");
-    };
+    await b.waitFor(`location.hash === ${JSON.stringify(next.href)} && document.querySelector('.level[data-level-id="${nextId}"] .board-host .board .piece')`, 60_000, "the next challenge");
+  };
+  /** From the next challenge's page: `onPage` on Challenges, again after a reload, then the hub's count of both sets. */
+  const keptOverReload = async (onPage) => {
     await goto("#/free/challenges");
     await b.waitFor(`document.querySelector('.ch-row')`, 30_000, "Challenges");
     await onPage();
@@ -946,25 +958,14 @@ export default async function freeChecks({ browser: b, base, root, check }) {
     await load("#/free");
     await b.waitFor(`document.querySelector('.fp-row[data-section="challenges"]')`, 30_000, "the hub");
     const count = (await text('.fp-row[data-section="challenges"] .fp-count')).trim();
-    expect(count === "1 of 5 solved", `hub: ${count}`);
-    // the last challenge ends the set: no next one, so the card leads back
-    await openChallenge(CHALLENGES[4]);
-    const last = await runChallenge(solution(CHALLENGES[4]));
-    expect(last.head === "Solved!" && last.stars >= 1, `${last.head}, ${last.stars} stars`);
-    const lastFit = await atSize(1440, 900, outcomeFit);
-    expect(fitsColumn(lastFit), `QA-063 on the last challenge: ${JSON.stringify(lastFit)}`);
-    const back = last.links.find((l) => l.text === "Back to Free Play");
-    expect(back?.href === "#/free/challenges" && !last.links.some((l) => l.text === "Next challenge →"), `links: ${JSON.stringify(last.links)}`);
-    await b.evaluate(`document.querySelector('.outcome-host a[href="#/free/challenges"]').click()`);
-    await b.waitFor(`location.hash === '#/free/challenges' && document.querySelector('.ch-row')`, 30_000, "Challenges");
-    expect((await text(".set-head")).includes("2 of 5 solved"), `the head after the last: ${await text(".set-head")}`);
-    return "3 stars, next offered, 1 of 5 then 2 of 5, kept over a reload";
-  });
-
-  await check("M4.5: a challenge's hints open in order, its third failed run offers 'Show me a solution', and what it shows is the reference on disk", async () => {
-    const id = CHALLENGES[1];
+    expect(count === "1 of 10 solved", `hub: ${count}`);
+  };
+  /**
+   * On challenge `id`, fresh: three failed runs of `wrong` (which solves nothing), the hints opened in order after the first,
+   * the solution offered only on the third, and what it shows equal to the reference on disk. Returns the hints' text lengths.
+   */
+  const hintsThenSolution = async (id, wrong) => {
     await openChallenge(id, { fresh: true });
-    const wrong = withoutExpectLine(solution(id, ".naive"));
     const failedOffers = async () => {
       const r = await runChallenge(wrong);
       expect(r.head !== "Solved!", `a wrong attempt solved ${id}`);
@@ -989,6 +990,35 @@ export default async function freeChecks({ browser: b, base, root, check }) {
     const shown = (await editorText(".compare-dialog .compare-idiomatic")) === solution(id).trimEnd();
     await b.key("Escape");
     expect(shown, "the solution shown is not the reference on disk");
+    return lengths;
+  };
+
+  await check("M4.5: solving The Toll Road with its reference earns three stars and offers 'Next challenge →'; The Last Rank then says '1 of 5 solved' and the hub '1 of 10 solved', kept over a reload; its last challenge offers 'Back to Free Play'", async () => {
+    await solveAndGoOn(CHALLENGES[0], CHALLENGES[1]);
+    const onPage = async () => {
+      const row = await b.evaluate(`(() => { const a = document.querySelector('.ch-row'); return { num: a.querySelector('.lrow-num').textContent, stars: a.querySelector('.card-stars').textContent }; })()`);
+      expect(row.num === "✓" && row.stars.startsWith("★★★"), `row 1: ${JSON.stringify(row)}`);
+      expect((await text(".set-head")).includes("1 of 5 solved"), `the head: ${await text(".set-head")}`);
+      expect((await b.evaluate(`document.querySelectorAll('.ch-row .lrow-num')[1].textContent`)) === "2", "row 2 should still be unsolved");
+    };
+    await keptOverReload(onPage);
+    // the last challenge ends the set: no next one, so the card leads back
+    await openChallenge(CHALLENGES[4]);
+    const last = await runChallenge(solution(CHALLENGES[4]));
+    expect(last.head === "Solved!" && last.stars >= 1, `${last.head}, ${last.stars} stars`);
+    const lastFit = await atSize(1440, 900, outcomeFit);
+    expect(fitsColumn(lastFit), `QA-063 on the last challenge: ${JSON.stringify(lastFit)}`);
+    const back = last.links.find((l) => l.text === "Back to Free Play");
+    expect(back?.href === "#/free/challenges" && !last.links.some((l) => l.text === "Next challenge →"), `links: ${JSON.stringify(last.links)}`);
+    await b.evaluate(`document.querySelector('.outcome-host a[href="#/free/challenges"]').click()`);
+    await b.waitFor(`location.hash === '#/free/challenges' && document.querySelector('.ch-row')`, 30_000, "Challenges");
+    expect((await text(".set-head")).includes("2 of 5 solved"), `the head after the last: ${await text(".set-head")}`);
+    return "3 stars, next offered, 1 of 5 then 2 of 5 in the set, 1 of 10 on the hub, kept over a reload";
+  });
+
+  await check("M4.5: a challenge's hints open in order, its third failed run offers 'Show me a solution', and what it shows is the reference on disk", async () => {
+    const id = CHALLENGES[1];
+    const lengths = await hintsThenSolution(id, withoutExpectLine(solution(id, ".naive")));
     return `three hints (text lengths ${lengths}), solution offered on the third failed run and equal to the file`;
   });
 
@@ -1090,5 +1120,132 @@ export default async function freeChecks({ browser: b, base, root, check }) {
     })()`);
     expect(lists.items >= 4 && lists.backticks === 0, JSON.stringify(lists));
     expect(lists.plankCode.includes("bridge()"), JSON.stringify(lists));
+  });
+
+  // -- M5.4: The Knight's Tour, the Knight tier's challenge set -----------------------------------------------------------
+  // Same rules as M4.5: the references are read from disk in Node and typed in; no check here reports editor contents, a
+  // hint's text or what an examiner wants, only counts, lengths and yes/no.
+  const KNIGHT_SET = "The Knight's Tour";
+  const KNIGHT = [1, 2, 3, 4, 5].map((n) => `knights-tour-0${n}`);
+  const KNIGHT_TITLES = ["The Written Climb", "Out and Back", "The Long Stair", "Roll Call", "The Knight's Tour"];
+  const KNIGHT_STEPS = [2, 3, 3, 4, 5];
+  const KNIGHT_CHAPTERS = [[4, 6, 7, 8], [3, 7, 8], [2, 5, 6, 7], [6, 7, 8], [4, 6, 7, 8]];
+  /** Each set head on the Challenges page: its title, tier tag and the rest of its text. */
+  const setHeads = () =>
+    b.evaluate(`[...document.querySelectorAll('.set-head')].map((head) => ({ title: head.querySelector('h2').textContent, tier: head.querySelector('.tier-tag')?.textContent ?? '', text: head.textContent }))`);
+  const stepsOf = (sets, title) => sets.find((set) => set.title === title)?.steps ?? [];
+
+  await check("M5.4: Challenges lists two sets in order, each with its title, tier tag and '0 of 5 solved'; The Knight's Tour has five numbered rows with the right titles, difficulty steps and a 'Draws on' line naming the right number of chapters", async () => {
+    await challengesPage({ fresh: true });
+    const heads = await setHeads();
+    expect(heads.map((h) => h.title).join("|") === `The Last Rank|${KNIGHT_SET}`, `sets: ${heads.map((h) => h.title)}`);
+    expect(heads[0].tier.includes("Pawn") && heads[1].tier.includes("Knight"), `tier tags: ${heads.map((h) => h.tier)}`);
+    expect(heads.every((h) => h.text.includes("0 of 5 solved")), `the heads: ${heads.map((h) => h.text)}`);
+    const rows = await challengeRows(KNIGHT_SET);
+    expect(rows.map((r) => r.num).join() === "1,2,3,4,5", `row numbers: ${rows.map((r) => r.num)}`);
+    expect(rows.map((r) => r.title).join("|") === KNIGHT_TITLES.join("|"), `titles: ${rows.map((r) => r.title)}`);
+    expect(rows.map((r) => r.step).join() === KNIGHT_STEPS.join(), `steps: ${rows.map((r) => r.step)}`);
+    expect(rows.every((r) => r.pips === 5 && r.on === r.step && r.word.length > 0), "a difficulty tag's pips do not match its step");
+    const named = rows.map((r) => (r.draws.startsWith("Draws on ") ? r.draws.slice("Draws on ".length).split("; ").length : 0));
+    expect(named.join() === KNIGHT_CHAPTERS.map((c) => c.length).join(), `chapters named in each 'Draws on' line: ${named}`);
+    return `two sets, five rows in ${KNIGHT_SET}, steps ${KNIGHT_STEPS}`;
+  });
+
+  await check("M5.4: the Tier filter narrows Challenges to one set's five rows each way, Hardest first orders each set's rows by difficulty (read from the rows) and keeps the sets in order, and the choices are put back", async () => {
+    await challengesPage({ fresh: true });
+    const setsShown = async () => (await setHeads()).map((h) => h.title).join("|");
+    try {
+      await control("Tier", "knight");
+      expect((await setsShown()) === KNIGHT_SET && (await challengeRows()).length === 5, `Tier Knight: ${await setsShown()}, ${(await challengeRows()).length} rows`);
+      await control("Tier", "pawn");
+      expect((await setsShown()) === "The Last Rank" && (await challengeRows()).length === 5, `Tier Pawn: ${await setsShown()}, ${(await challengeRows()).length} rows`);
+      await control("Tier", "");
+      expect((await setsShown()) === `The Last Rank|${KNIGHT_SET}` && (await challengeRows()).length === 10, `Tier Any: ${await setsShown()}`);
+      await control("Sort", "hardest");
+      const hard = await stepsBySet();
+      expect(hard.map((set) => set.title).join("|") === `The Last Rank|${KNIGHT_SET}`, `sets under Hardest first: ${hard.map((set) => set.title)}`);
+      expect(hard.every(({ steps }) => steps.length === 5 && steps.every((n, i) => i === 0 || steps[i - 1] >= n)), `Hardest first: ${JSON.stringify(hard)}`);
+      expect(stepsOf(hard, KNIGHT_SET).join() === "5,4,3,3,2", `${KNIGHT_SET} under Hardest first: ${stepsOf(hard, KNIGHT_SET)}`);
+      const hardRows = await challengeRows(KNIGHT_SET);
+      expect(hardRows[0].num === "5" && hardRows[4].num === "1", `rows numbered ${hardRows.map((r) => r.num)} (the hardest is the fifth, the easiest the first)`);
+      await control("Tier", "knight");
+      expect(stepsOf(await stepsBySet(), KNIGHT_SET).join() === "5,4,3,3,2", "Hardest first lost its order under the Knight filter");
+      await control("Difficulty", "3");
+      expect((await stepsOnScreen()).join() === "3,3", `Difficulty 3 under Knight: ${await stepsOnScreen()}`);
+    } finally {
+      await control("Tier", "");
+      await control("Difficulty", "");
+      await control("Sort", "order");
+    }
+    const back = (await controlValue("Tier")) === "" && (await controlValue("Difficulty")) === "" && (await controlValue("Sort")) === "order";
+    expect(back && (await numbersOnScreen()) === "1,2,3,4,5,1,2,3,4,5", `after putting the choices back: ${await numbersOnScreen()}`);
+    return "each tier gives its five rows; Hardest first holds set by set; choices put back";
+  });
+
+  await check("M5.4: a Knight challenge opens at #/challenge/knights-tour-01: its brief, the Knight tier tag and its difficulty in the Challenge panel, 'Draws on' chips for Chapters 4, 6, 7 and 8 that link to lessons, no Learn tab, and a Codex with Pawn and Knight tier entries", async () => {
+    await openChallenge(KNIGHT[0], { fresh: true });
+    const panel = ".level-left .tab-scroll .tab-panel:not([hidden])";
+    const tabs = await b.evaluate(`[...document.querySelectorAll('.level-left .tabs button')].filter((t) => t.getClientRects().length > 0).map((t) => t.textContent.trim())`);
+    expect(!tabs.includes("Learn"), `tabs: ${tabs}`);
+    expect((await text(panel)).includes(KNIGHT_TITLES[0]) && (await text(panel)).length > 150, "the Challenge panel does not show the title and the brief");
+    await b.waitFor(`document.querySelector('.level-left .level-tags .tier-tag')`, 30_000, "the tier tag");
+    expect((await text(".level-left .level-tags .tier-tag")).includes("Knight"), "tier Knight in the Challenge panel");
+    const step = await b.evaluate(`document.querySelector('.level-left .level-tags .diff-tag')?.dataset.step`);
+    expect(Number(step) === KNIGHT_STEPS[0], `difficulty in the panel ${step}, expected ${KNIGHT_STEPS[0]}`);
+    const chips = await b.evaluate(`[...document.querySelectorAll('.level-left .draws-on a.chapter-chip')].map((a) => ({ text: a.textContent, href: a.getAttribute('href') }))`);
+    const wanted = KNIGHT_CHAPTERS[0].map((n) => `#/lessons/${n}`);
+    expect(chips.map((c) => c.href).sort().join() === wanted.join() && chips.every((c) => c.text.length > 0), `chips: ${JSON.stringify(chips)}`);
+    await b.evaluate(`document.querySelector('.level-left .draws-on a.chapter-chip').click()`);
+    await b.waitFor(`location.hash === ${JSON.stringify(chips[0].href)} && !document.querySelector('.level')`, 30_000, "the lessons page");
+    expect(await exists("main h1, main h2"), "the chip landed on an empty page");
+    await goto(`#/challenge/${KNIGHT[0]}`);
+    await b.waitFor(`document.querySelector('.level[data-level-id="${KNIGHT[0]}"] .board-host .board .piece')`, 60_000, "the challenge again");
+    await codexTab();
+    await b.waitFor(`document.querySelector('.codex .codex-entry')`, 20_000, "the Codex");
+    const { entries } = await readCodex();
+    const chapterOf = (e) => Number(/Introduced in (\d+)\./.exec(e.introduced)?.[1] ?? NaN);
+    const pawn = entries.filter((e) => chapterOf(e) <= 6).length;
+    const knight = entries.filter((e) => chapterOf(e) >= 7).length;
+    expect(pawn > 0 && knight > 0 && entries.every((e) => !Number.isNaN(chapterOf(e))), `Codex entries from Pawn chapters ${pawn}, from Knight chapters ${knight}, ${entries.length} in all`);
+    return `no Learn tab, ${chips.length} chips, Codex: ${pawn} Pawn-tier and ${knight} Knight-tier entries`;
+  });
+
+  await check("M5.4: solving The Written Climb with its reference earns three stars and offers 'Next challenge →' to Out and Back; The Knight's Tour then says '1 of 5 solved', The Last Rank still '0 of 5 solved', kept over a reload, and the hub counts '1 of 10 solved'", async () => {
+    await solveAndGoOn(KNIGHT[0], KNIGHT[1]);
+    const onPage = async () => {
+      const heads = await setHeads();
+      expect(heads[1].title === KNIGHT_SET && heads[1].text.includes("1 of 5 solved"), `the Knight set's head: ${heads[1].text}`);
+      expect(heads[0].text.includes("0 of 5 solved"), `The Last Rank's head: ${heads[0].text}`);
+      const rows = await challengeRows(KNIGHT_SET);
+      expect(rows[0].num === "✓" && rows[1].num === "2", `row numbers in ${KNIGHT_SET}: ${rows.map((x) => x.num)}`);
+      expect((await challengeRows("The Last Rank")).every((x) => x.num !== "✓"), "a Last Rank row shows solved");
+    };
+    await keptOverReload(onPage);
+    return "3 stars, next offered, 1 of 5 in the Knight set and 0 of 5 in the Pawn set, kept over a reload, hub 1 of 10";
+  });
+
+  await check("M5.4: solving the last challenge, The Knight's Tour, with its reference earns three stars and, ending its set, offers 'Back to Free Play' and no next challenge", async () => {
+    await openChallenge(KNIGHT[4], { fresh: true });
+    const r = await runChallenge(solution(KNIGHT[4]));
+    expect(r.head === "Solved!" && r.stars === 3, `${r.head}, ${r.stars} stars`);
+    const back = r.links.find((l) => l.text === "Back to Free Play");
+    expect(back?.href === "#/free/challenges" && !r.links.some((l) => l.text === "Next challenge →"), `links: ${JSON.stringify(r.links)}`);
+    await b.evaluate(`document.querySelector('.outcome-host a[href="#/free/challenges"]').click()`);
+    await b.waitFor(`location.hash === '#/free/challenges' && document.querySelector('.ch-row')`, 30_000, "Challenges");
+    const heads = await setHeads();
+    expect(heads[1].text.includes("1 of 5 solved") && heads[0].text.includes("0 of 5 solved"), `the heads after: ${heads.map((h) => h.text)}`);
+    return "3 stars, Back to Free Play, no next challenge";
+  });
+
+  await check("M5.4: an examiner challenge, Roll Call, solved with its reference earns three stars", async () => {
+    await openChallenge(KNIGHT[3], { fresh: true });
+    const r = await runChallenge(solution(KNIGHT[3]));
+    expect(r.head === "Solved!" && r.stars === 3, `${r.head}, ${r.stars} stars`);
+    return "3 stars";
+  });
+
+  await check("M5.4: on The Long Stair the hints open in order, the third failed run offers 'Show me a solution', and what it shows is the reference on disk", async () => {
+    const lengths = await hintsThenSolution(KNIGHT[2], "pass\n"); // does nothing: the goal is not reached
+    return `three hints (text lengths ${lengths}), solution offered on the third failed run and equal to the file`;
   });
 }

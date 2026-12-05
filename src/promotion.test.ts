@@ -1,12 +1,29 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { chapters } from "./content";
 import { ProgressStore } from "./progress";
-import { PROMOTIONS, tierCleared, unlockedPieces, wornPiece } from "./promotion";
+import { isLastTier, PROMOTIONS, SKIN_NAMES, tierCleared, unlockedPieces, wornPiece } from "./promotion";
 import { sanitize, settings } from "./settings";
 import { memoryStorage } from "./storage.fake";
 
 const tier = (name: string) => chapters.filter((c) => c.curriculum && c.tier === name).at(-1)!.levels; // the tier's last chapter
 const solve = (store: ProgressStore, ids: string[]) => ids.forEach((id) => store.update(id, { stars: 1 }));
+
+describe("isLastTier", () => {
+  it("is true for the Knight tier and false for the Pawn tier, with the real chapters", () => {
+    expect(isLastTier("knight")).toBe(true);
+    expect(isLastTier("pawn")).toBe(false);
+    expect(isLastTier("nowhere")).toBe(false);
+  });
+  it("is false while a later tier's chapter follows, and ignores chapters outside the curriculum", () => {
+    const list = [
+      { curriculum: true, tier: "a" },
+      { curriculum: true, tier: "b" },
+      { curriculum: false, tier: "a" },
+    ];
+    expect(isLastTier("a", list)).toBe(false);
+    expect(isLastTier("b", list)).toBe(true);
+  });
+});
 
 describe("promotion", () => {
   it("is earned when every core level of the tier's last chapter is solved, and not before", () => {
@@ -38,6 +55,23 @@ describe("promotion", () => {
     expect(PROMOTIONS[0]!.teaser).toBe("The knight moves in an L, over anything in its way. Chapter 7 is waiting.");
   });
 
+  it("has a second row, knight to bishop, earned by the Knight tier's last chapter", () => {
+    expect(PROMOTIONS[1]).toMatchObject({ tier: "knight", from: "knight", to: "bishop", headline: "Promoted: knight to bishop" });
+    expect(SKIN_NAMES.bishop).toBe("Prelate");
+    const store = new ProgressStore(memoryStorage());
+    expect(unlockedPieces(store)).not.toContain("bishop");
+    solve(store, tier("knight").filter((l) => !l.mastery).map((l) => l.id));
+    expect(unlockedPieces(store)).toContain("bishop");
+  });
+
+  // If this fails, a Bishop-tier chapter has joined the curriculum: rewrite the knight row's teaser in promotion.ts
+  // (it still says the bishop's chapters aren't built), then update or drop this test.
+  it("says the bishop's chapters aren't built only while the Knight tier is the last (rewrite the teaser when it fails)", () => {
+    const knightRow = PROMOTIONS.find((p) => p.tier === "knight")!;
+    const saysNotBuilt = knightRow.teaser.includes("aren't built yet");
+    expect(!saysNotBuilt || isLastTier("knight")).toBe(true);
+  });
+
   it("is never earned for a tier with no chapters, or outside the curriculum", () => {
     expect(tierCleared("queen", new ProgressStore(memoryStorage()))).toBe(false);
     expect(tierCleared("practice", new ProgressStore(memoryStorage()))).toBe(false);
@@ -63,6 +97,7 @@ describe("the piece setting", () => {
   it("is auto unless it names a known skin", () => {
     expect(sanitize({}).piece).toBe("auto");
     expect(sanitize({ piece: "knight" }).piece).toBe("knight");
+    expect(sanitize({ piece: "bishop" }).piece).toBe("bishop");
     expect(sanitize({ piece: "dragon" }).piece).toBe("auto");
   });
 });
@@ -95,6 +130,14 @@ describe("wornPiece", () => {
     expect(wornPiece(undefined, earned())).toBe("knight");
     expect(wornPiece("pawn", earned())).toBe("knight");
     expect(wornPiece(undefined, fresh())).toBe("pawn");
+    expect(wornPiece("knight", fresh())).toBe("pawn");
+  });
+
+  it("under an explicit bishop needs the Knight tier's promotion", () => {
+    settings.set({ piece: "bishop" });
+    const store = fresh();
+    solve(store, tier("knight").filter((l) => !l.mastery).map((l) => l.id));
+    expect(wornPiece(undefined, store)).toBe("bishop");
     expect(wornPiece("knight", fresh())).toBe("pawn");
   });
 

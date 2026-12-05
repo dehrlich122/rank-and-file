@@ -1,0 +1,66 @@
+id: knights-tour-03
+set: knights-tour
+difficulty: 3
+draws_on: [2, 5, 6, 7]
+title: "The Long Stair"
+trains: "A while loop over flights nobody counted, a number cut from each rune, and a running total"
+brief: "A stair of flights, one jump from where your knight stands. A rune at the foot of each flight says how many strides it takes, and a stride is the same two jumps every time. How many flights there are differs from board to board: the rune on the stair's last stone says you are at the top. One jump from the top a stone stands beside a guard's gate, and the guard asks how many strides you made in all."
+piece: knight
+map: |
+  O . O O O O O O O O
+  O O X . O O O O O O
+  . O O O O O O O O O
+  O G O O T O O O O O
+  O O O O O c O O O O
+  O O O . O O . O O O
+  O O O O . O O b O O
+  O O O O O . O O a O
+  O O O O O O . O O O
+  O O O O O O O O O P
+legend: {"O": "pit", "a": {"tile": "rune", "text": "Climb 1 stride."}, "b": {"tile": "rune", "text": "Climb 2 strides."}, "c": {"tile": "rune", "text": "Climb 1 stride."}, "T": {"tile": "rune", "text": "The top."}, "X": {"tile": "gate", "question": "Halt! How many strides did you make in all? Answer with the number.", "passphrase": "4"}}
+start: {"facing": "north"}
+api: ["jump", "read"]
+par: {"lines": 16}
+hints:
+- "Every flight's rune gives a number, and the top's rune gives none. The stride never changes: only how many times, and how many flights."
+- "A while loop keeps going as long as its test is true: here, as long as the rune under the knight starts a flight. Cut the number out of the rune's text and turn it into a number with int(). Keep a total from before the loop, and add each flight's strides to it. The guard wants the total: print it from the stone beside the gate."
+- "The loop, and the total:\ntotal = 0\n...\nwhile knight.read().startswith(...):\n    total += ...\nprint(total)"
+variants:
+- map: |
+    O . O O O O O O O
+    O O X . O O O O O
+    . O O O O O O O O
+    O G O O T O O O O
+    O O O O O b O O O
+    O O O . O O . O O
+    O O O O . O O a O
+    O O O O O . O O O
+    O O O O O O O O P
+  legend: {"a": {"tile": "rune", "text": "Climb 2 strides."}, "b": {"tile": "rune", "text": "Climb 1 stride."}, "T": {"tile": "rune", "text": "The top."}, "X": {"tile": "gate", "question": "Halt! How many strides did you make in all? Answer with the number.", "passphrase": "3"}}
+- map: |
+    O . O O O O O O O O O O
+    O O X . O O O O O O O O
+    . O O O O O O O O O O O
+    O G O O T O O O O O O O
+    O O O O O . O O O O O O
+    O O O . O O d O O O O O
+    O O O O . O O . O O O O
+    O O O O O . O O c O O O
+    O O O O O O . O O b O O
+    O O O O O O O . O O a O
+    O O O O O O O O . O O O
+    O O O O O O O O O O O P
+  legend: {"a": {"tile": "rune", "text": "Climb 1 stride."}, "b": {"tile": "rune", "text": "Climb 1 stride."}, "c": {"tile": "rune", "text": "Climb 2 strides."}, "d": {"tile": "rune", "text": "Climb 2 strides."}, "T": {"tile": "rune", "text": "The top."}, "X": {"tile": "gate", "question": "Halt! How many strides did you make in all? Answer with the number.", "passphrase": "6"}}
+- map: |
+    O . O O O O O O O O O
+    O O X . O O O O O O O
+    . O O O O O O O O O O
+    O G O O T O O O O O O
+    O O O O O . O O O O O
+    O O O . O O c O O O O
+    O O O O . O O . O O O
+    O O O O O . O O b O O
+    O O O O O O . O O a O
+    O O O O O O O . O O O
+    O O O O O O O O O O P
+  legend: {"a": {"tile": "rune", "text": "Climb 1 stride."}, "b": {"tile": "rune", "text": "Climb 2 strides."}, "c": {"tile": "rune", "text": "Climb 2 strides."}, "T": {"tile": "rune", "text": "The top."}, "X": {"tile": "gate", "question": "Halt! How many strides did you make in all? Answer with the number.", "passphrase": "5"}}

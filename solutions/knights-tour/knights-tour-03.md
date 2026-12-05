@@ -1,0 +1,1 @@
+The reference has one function, a flight: it cuts the number out of the rune with split() and int(), climbs that many strides and returns the number. The program keeps a total, calls the function in a while loop until the top's rune, and prints the total for the guard: 16 lines. Without the function it is two lines shorter.

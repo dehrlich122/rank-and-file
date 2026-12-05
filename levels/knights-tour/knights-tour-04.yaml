@@ -1,0 +1,47 @@
+id: knights-tour-04
+set: knights-tour
+difficulty: 4
+draws_on: [6, 7, 8]
+title: "Roll Call"
+trains: "A list of pairs built on the way, put in order, and taken apart again"
+brief: "Stones in a field, and on each a rune: a knight's name and a number. The examiner calls your spell roll_call with the places of the stones, a list of (x, y) pairs in the order of the path, and then the place of the goal, one jump past the last stone. It wants the names handed back as a list, the lowest number first."
+piece: knight
+map: |
+  b O G
+  O O a
+  P c O
+legend: {"O": "pit", "a": {"tile": "rune", "text": "Lionel 12"}, "b": {"tile": "rune", "text": "Gawain 39"}, "c": {"tile": "rune", "text": "Lancelot 7"}}
+start: {"facing": "north"}
+api: ["jump", "read", "position"]
+examine: {"function": "roll_call", "calls": [{"args": [[[2, 1], [0, 2], [1, 0]], {"tuple": [2, 2]}], "board": 1, "returns": ["Lancelot", "Lionel", "Gawain"]}, {"args": [[[7, 1], [5, 0], [4, 2], [2, 3], [0, 4], [1, 6]], {"tuple": [2, 4]}], "board": 2, "returns": ["Galahad", "Ector", "Gawain", "Percival", "Lancelot", "Bedivere"]}, {"args": [[[3, 0], [2, 2], [1, 4], [0, 6]], {"tuple": [2, 7]}], "board": 3, "returns": ["Lionel", "Lancelot", "Dinadan", "Kay"]}, {"args": [[[2, 0], [3, 2], [5, 1], [6, 3], [7, 1]], {"tuple": [5, 0]}], "board": 4, "returns": ["Tristan", "Dinadan", "Bedivere", "Kay", "Lamorak"]}]}
+par: {"lines": 14}
+hints:
+- "Each rune holds a name and a number. The examiner wants the names, but in the order of the numbers: not the order your knight reads them in."
+- "split() cuts a rune's text into two words, and int() turns the second into a number. Keep them as a pair, the number first, and append each pair to a list. sorted() puts a list of pairs in order by their first value. Then loop over the sorted pairs, unpack each one, and build a new list of the names alone. The goal is one more jump, worked out from its place as each stone's was."
+- "The pairs, and the names in order:\n    words = knight.read().split()\n    roll.append((int(...), ...))\n...\n    for number, name in sorted(roll):\n        names.append(...)"
+variants:
+- map: |
+    O f O O O O O O O
+    O O O O O O O O O
+    e O G O O O O O O
+    O O d O O O O O P
+    O O O O c O O O O
+    O O O O O O O a O
+    O O O O O b O O O
+  legend: {"a": {"tile": "rune", "text": "Bedivere 34"}, "b": {"tile": "rune", "text": "Ector 5"}, "c": {"tile": "rune", "text": "Gawain 6"}, "d": {"tile": "rune", "text": "Galahad 4"}, "e": {"tile": "rune", "text": "Percival 8"}, "f": {"tile": "rune", "text": "Lancelot 14"}}
+- map: |
+    O O G O
+    d O O O
+    O O O O
+    O c O O
+    O O O O
+    O O b O
+    O P O O
+    O O O a
+  legend: {"a": {"tile": "rune", "text": "Lancelot 3"}, "b": {"tile": "rune", "text": "Kay 31"}, "c": {"tile": "rune", "text": "Lionel 2"}, "d": {"tile": "rune", "text": "Dinadan 18"}}
+- map: |
+    O O O O O O d O
+    O O O b O O O O
+    P O O O O c O e
+    O O a O O G O O
+  legend: {"a": {"tile": "rune", "text": "Dinadan 7"}, "b": {"tile": "rune", "text": "Kay 31"}, "c": {"tile": "rune", "text": "Bedivere 12"}, "d": {"tile": "rune", "text": "Lamorak 38"}, "e": {"tile": "rune", "text": "Tristan 3"}}
