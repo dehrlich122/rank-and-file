@@ -1,5 +1,6 @@
 // The solvability check (M4.3): "can this level be solved?" The engine's search (engine/rankfile/search.py) tries the
-// plain calls (moving, turning, waiting, capturing, bridging, saying a phrase) on each board, in short slices, so no
+// level's piece's plain calls (a pawn's moves, turns, waits, captures and planks, a knight's jumps, waits and pick-ups,
+// and saying a phrase) on each board, in short slices, so no
 // request nears the worker's 3 s watchdog and painting stays live between them. Not asking again cancels it. What comes
 // back is counts and words, never the route; this file runs the slices and puts the answers into words.
 import type { PyClient } from "../py/client";
@@ -59,11 +60,9 @@ export function solveLines(progress: SolveProgress): Array<{ mark: Mark; text: s
       case "route":
         return { mark: "ok", text: several ? `${where}a route exists, ${result.lines} ${result.lines === 1 ? "line" : "lines"} of plain calls.` : `A route exists: plain calls do it in ${result.lines} ${result.lines === 1 ? "line" : "lines"}. A loop might do it in fewer.` };
       case "no_route":
-        return { mark: "none", text: `${where}${several ? "no route found" : "No route found"}. Every move, turn, wait, capture and plank was tried.` };
+        return { mark: "none", text: `${where}${several ? "no route found" : "No route found"}. Every ${progress.piece === "knight" ? "jump, wait and pick-up" : "move, turn, wait, capture and plank"} was tried.` };
       case "gave_up":
-        return { mark: "gave", text: `${where}${several ? "gave up" : "Gave up"} after ${positions} positions. It might be solvable; try fewer gems or enemies.` };
-      case "keys":
-        return { mark: "skip", text: "Can't judge: this level has keys or doors, and the check doesn't follow them yet. Your own solution, from test-play, shows it can be solved." };
+        return { mark: "gave", text: `${where}${several ? "gave up" : "Gave up"} after ${positions} positions. It might be solvable; try fewer gems, keys or enemies.` };
       case "examiner":
         return { mark: "skip", text: "Can't judge: on this level the examiner calls your function, and the check only tries plain calls. Your own solution, from test-play, shows it can be solved." };
       default:

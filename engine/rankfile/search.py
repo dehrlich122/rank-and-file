@@ -1,9 +1,11 @@
 """Search a level for a route, without ever showing it (M3.1, moved into the engine in M4.3).
 
 The search plays the real engine: a World and the level's piece, called the way player code calls it, so what it
-finds is what the game does. It tries the plain calls: moving, turning, waiting, capturing, bridging, and saying a
-phrase the level knows (a gate's passphrase, or one an objective asks for). It can't read runes, use `look()`, count
-or loop, so it can't judge *programs*; it says whether a route exists and how many lines the plain calls need.
+finds is what the game does. It tries the plain calls of the level's piece: a pawn's moving, turning, waiting,
+capturing and bridging; a knight's jumps, waiting and picking up a key (the world opens a door once its key is
+carried); and for both, saying a phrase the level knows (a gate's passphrase, or one an objective asks for). It can't
+read runes, use `look()`, count or loop, so it can't judge *programs*; it says whether a route exists and how many
+lines the plain calls need.
 
 It reports counts and words only. A route is kept in the search for the scripts that write reference solutions
 (`scripts/solve.py`), never put into anything the UI receives.
@@ -13,9 +15,7 @@ watchdog, and a big board (many gems, an enemy) can be cancelled by not asking a
 
 Code clocks (`line`, `new_line`) depend on how the code is written, not just on the route, so levels with
 clockwork obstacles are beyond it. So are examiner levels (M5.2): there the player's program only defines a function
-and the examiner calls it, so a route of plain calls says nothing; the whole level is declined, once. So are levels
-with keys or doors (M5.3): the search doesn't pick up keys or open doors yet, and declines them whole until M5.5
-teaches it.
+and the examiner calls it, so a route of plain calls says nothing; the whole level is declined, once.
 """
 
 import time
@@ -26,15 +26,16 @@ from .exceptions import GameError, Lost
 from .levels import Case, Level
 from .pieces import PIECES
 from .runner import unmet_objectives
-from .world import World
+from .world import KNIGHT_JUMPS, World
 
 MAX_STATES = 200_000  # positions kept per board before it gives up
 WORK_FACTOR = 8  # queue pushes allowed per position of `max_states`: a cap on work, not only on distinct positions
 RUN_SECONDS = 60.0  # how long `run()` works when it is given no slice of its own, before it gives up
-CALLS = ("move", "turn_left", "turn_right", "wait", "capture_left", "capture_right", "bridge")
+CALLS = ("move", "jump", "turn_left", "turn_right", "wait", "pick_up", "capture_left", "capture_right", "bridge")  # the plain calls, for whichever the piece has
+ALWAYS = ("move", "jump")  # the piece's way of getting about is never locked away
 TURNS = ("turn_left", "turn_right")
 
-ROUTE, NO_ROUTE, GAVE_UP, CLOCKS, EXAMINER, KEYS = "route", "no_route", "gave_up", "clocks", "examiner", "keys"
+ROUTE, NO_ROUTE, GAVE_UP, CLOCKS, EXAMINER = "route", "no_route", "gave_up", "clocks", "examiner"
 
 
 class RouteSearch:
@@ -50,7 +51,7 @@ class RouteSearch:
         self.max_states = max_states
         self.max_work = WORK_FACTOR * max_states if max_work is None else max_work  # pushes before it gives up
         self.work = 0  # entries pushed so far
-        self.status: str | None = None  # None while searching; then ROUTE, NO_ROUTE, GAVE_UP, CLOCKS, EXAMINER or KEYS
+        self.status: str | None = None  # None while searching; then ROUTE, NO_ROUTE, GAVE_UP, CLOCKS or EXAMINER
         self.actions: list[tuple] = []  # the route, when there is one
         self.lines = 0  # lines of code it takes
         # The frontier, dropped once there is an answer, so a finished board holds no memory. An entry is
@@ -59,8 +60,8 @@ class RouteSearch:
         self._queue: list[tuple] = []
         self._best: dict[tuple, tuple[int, int]] = {}  # the cheapest (lines, turns) that reach each state
         self._reached = 0  # positions reached, kept once the frontier is dropped
-        if reason := _declined(level):
-            self._finish(reason)
+        if level.examine:
+            self._finish(EXAMINER)
             return
         start = World(level)
         if start.code_clocked:
@@ -135,9 +136,9 @@ class Search:
     """Every case of a level in turn (each place a hidden goal could be, or each board), in slices."""
 
     def __init__(self, level: Level, max_states: int = MAX_STATES):
-        # An examiner level, or one with keys or doors, is declined whole: one case, not one per call or board.
-        declined = _declined(level)
-        self.cases: list[Case] = [Case("level", "on this level", level)] if declined else level.cases()
+        # An examiner level is declined whole: one case, not one per call or board.
+        self.cases: list[Case] = [Case("level", "on this level", level)] if level.examine else level.cases()
+        self._piece = level.piece
         self._unit = "place" if level.goal_spots else "board"  # what a case is, for the words around the answer
         self._searches = [RouteSearch(case.level, max_states) for case in self.cases]
         self._current = 0
@@ -159,6 +160,7 @@ class Search:
             "case": shown + 1,
             "cases": len(self.cases),
             "unit": self._unit,
+            "piece": self._piece,
             "positions": self._searches[shown].positions,
             "results": [self._result(i) for i in range(self._current)],
         }
@@ -168,18 +170,16 @@ class Search:
         return {"label": case.label, "where": case.where, "status": search.status, "lines": search.lines if search.status == ROUTE else None, "positions": search.positions}
 
 
-def _declined(level: Level) -> str | None:
-    """Why the whole level is declined (EXAMINER, or KEYS: a key or a door on any board, which the search doesn't
-    follow yet, M5.5), or None when it is searched."""
-    if level.examine:
-        return EXAMINER
-    return KEYS if any(board.board.keys or board.board.doors for board in (level, *level.variants)) else None
-
-
 def _actions(level: Level) -> list[tuple]:
-    """Everything the piece can try on this level: its abilities, and saying each phrase the level knows."""
+    """Everything the piece can try on this level: its plain calls (a jump once for each way it can go), and saying
+    each phrase the level knows."""
+    piece = PIECES[level.piece]
+    names = [name for name in CALLS if name in piece.ABILITIES and (name in level.api or name in ALWAYS)]
+    plain: list[tuple] = []
+    for name in names:
+        plain += [(name, *offset) for offset in KNIGHT_JUMPS] if name == "jump" else [(name,)]
     phrases = set(level.board.gates.values()) | set(level.objectives.say)
-    return [(name,) for name in CALLS if name in level.api or name == "move"] + [("say", phrase) for phrase in sorted(phrases)]
+    return plain + [("say", phrase) for phrase in sorted(phrases)]
 
 
 def _try(level: Level, world: World, action: tuple) -> World | None:
@@ -189,7 +189,7 @@ def _try(level: Level, world: World, action: tuple) -> World | None:
         if action[0] == "say":
             after.hear(action[1])
         else:
-            getattr(PIECES[level.piece](after, level.api), action[0])()
+            getattr(PIECES[level.piece](after, level.api), action[0])(*action[1:])
     except (GameError, Lost):
         return None
     return after
@@ -200,7 +200,10 @@ def _key(world: World, last: str, heard: frozenset) -> tuple:
 
     `heard` is which of the objective's phrases have been said. Nothing else of what was said belongs here: a say
     that opens no gate and adds no wanted phrase must land on a position already reached, or the search would never
-    end (what a wrong phrase leaves behind only changes the words of a later error, never what can happen)."""
+    end (what a wrong phrase leaves behind only changes the words of a later error, never what can happen).
+
+    What a piece carries is in `collected` (a key's stone goes there as its name goes into the satchel), and a piece
+    that lands has no facing that changes what can happen (the jump only draws it), so it is left out."""
     timers = tuple(world.ticks["action"] % timer.every for timer in world.board.timers.values())
     foes = tuple((foe.pos, foe.index, foe.heading, foe.gone) for foe in world.foes)
-    return (world.pos, world.facing, frozenset(world.opened), frozenset(world.crossed), frozenset(world.collected), frozenset(world.bridged), foes, timers, heard, last == "move")
+    return (world.pos, None if world.jumps else world.facing, frozenset(world.opened), frozenset(world.crossed), frozenset(world.collected), frozenset(world.bridged), foes, timers, heard, last == "move")

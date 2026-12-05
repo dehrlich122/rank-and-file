@@ -137,7 +137,7 @@ export interface EditorOptions {
 }
 
 /** How the solvability check (M4.3) got on with one board: a route of plain calls, none, a cap reached, clockwork it can't judge, or an examiner level (M5.2: the examiner calls the player's function, so plain calls say nothing; declined whole). */
-type SolveStatus = "route" | "no_route" | "gave_up" | "clocks" | "examiner" | "keys";
+type SolveStatus = "route" | "no_route" | "gave_up" | "clocks" | "examiner";
 
 /** Where the check has got to. Counts and words only: the route is never sent (engine/rankfile/search.py). */
 export interface SolveProgress {
@@ -145,6 +145,7 @@ export interface SolveProgress {
   case: number; // the board (or hidden-goal place) it is on, from 1
   cases: number;
   unit: "board" | "place"; // what a case is: another board, or another square the hidden goal might be on
+  piece: string; // the level's piece ("pawn", "knight"): the words of an answer follow what it tried
   positions: number; // positions reached on that board so far
   results: Array<{ label: string; where: string; status: SolveStatus; lines: number | null; positions: number }>; // the boards finished
 }
