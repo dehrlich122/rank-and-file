@@ -2103,8 +2103,12 @@ forward with the simplify pass and QA2")*.
 No finding, so no QA item *(the orchestrator's reading: "all good" covers the list's sixteen items, the five
 "to judge" among them: decision 2's reversal, digits kept as a number unless the level has a name that reads
 the same, a renamed key in a door's suggestions after a redraw, typed Sandbox code never replaced, the
-Sandbox's starter following the piece; they were not answered one by one)*. Next: the `/simplify` pipeline
-(decision 10 of the spec), the full e2e, and the retest list for QA2.
+Sandbox's starter following the piece; they were not answered one by one)*.
+
+**The `/simplify` pass** (decision 10 of the spec) then ran on the milestone's code diff: eleven changes
+applied, nine of them inside the e2e checks and two one-line edits in the editor's UI, none changing what a
+player sees or what the engine answers (`docs/M5/M5.5.md`, "As built"). `npm run check` exit 0 and the full
+e2e 414 of 414 after it. **The retest list for QA2 is empty.**
 
 ---
 
