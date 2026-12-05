@@ -2,9 +2,10 @@
 // It builds plain DOM from the draft, and reports every change through `change`; it never judges anything
 // (the engine does, and its problem arrives here already placed).
 import { capitalise, copyKeys, DETAIL_KEYS, PLAIN_ENEMY_KEYS, squareName, words, type Cell, type Draft, type DraftEnemy } from "../editor/draft";
-import { keyNames, typedName } from "../editor/keys";
+import { keyNames, namesInLevel, typedName } from "../editor/keys";
 import { removeCorner, removeEnemy, withCell, withEnemy, withPiece, type Edit } from "../editor/edit";
 import type { Problem } from "../editor/problems";
+import { followPiece } from "../editor/scratch";
 import type { Clock, EditorOptions, LevelInfo, Pos } from "../py/protocol";
 import { readDifficulty, setDifficulty } from "../editor/rules";
 import { h } from "./dom";
@@ -91,8 +92,15 @@ function levelFields(ctx: PropsContext): HTMLElement {
       "Piece",
       select(capitalise(draft.piece), pieceNames.map(capitalise), (shown) => {
         const piece = pieceNames.find((name) => capitalise(name) === shown) ?? draft.piece;
-        // the abilities and their heading change with the piece, so the panel is drawn again
-        ctx.change((d) => withPiece(d, piece, options.pieces[piece] ?? []), undefined, true);
+        // the abilities and their heading change with the piece, so the panel is drawn again; the Sandbox's untouched starter goes with the piece, in the same step
+        ctx.change(
+          (d) => {
+            const next = withPiece(d, piece, options.pieces[piece] ?? []);
+            return ctx.scratch ? followPiece(next) : next;
+          },
+          undefined,
+          true,
+        );
       }),
       undefined,
       "piece",
@@ -162,10 +170,10 @@ function squareFields(ctx: PropsContext): HTMLElement {
     if (key === "clock") return field(label, select((value as string | undefined) ?? options.timed_gate.clock, options.clocks, (c) => set(k, c as Clock)), undefined, key);
     const notes = notesFor(draft.piece);
     if (key === "text") return field(label, textArea((value as string | undefined) ?? "", 3, (t) => set(k, t)), notes[key], key);
-    // a key's name and the name a door wants: text or a whole number, kept as the digits typed
+    // a key's name and the name a door wants: text or a whole number; a name the level already has keeps its kind, other digits are a number
     if (key === "name" || (key === "key" && cell.tile === "door")) {
       const door = key === "key";
-      const input = textInput(value === undefined ? "" : String(value), (t) => set(k, typedName(t)), door ? { list: "key-names" } : {});
+      const input = textInput(value === undefined ? "" : String(value), (t) => set(k, typedName(t, namesInLevel(ctx.level, cell))), door ? { list: "key-names" } : {});
       const control = field(label, input, notes[key], key);
       if (door) control.append(h("datalist", { id: "key-names" }, ...keyNames(ctx.level).map((name) => h("option", { value: String(name) }))));
       return control;

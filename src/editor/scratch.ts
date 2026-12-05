@@ -24,9 +24,12 @@ function asScratch(draft: Draft): Draft {
   const extra = { ...draft.extra };
   for (const key of NOT_KEPT) delete extra[key];
   const scratch = { ...draft, id: SCRATCH_ID, title: "Sandbox", brief: BRIEF, trains: "", extra };
-  // A starter still untouched (one of the starting codes) follows the piece; code the player typed stays.
-  const untouched = Object.values(STARTERS).includes(readStarter(scratch));
-  return untouched ? setStarter(scratch, starterOf(scratch.piece)) : scratch;
+  return followPiece(scratch);
+}
+
+/** The draft with a starter still untouched (one of the starting codes) following its piece; code the player typed stays. */
+export function followPiece(draft: Draft): Draft {
+  return Object.values(STARTERS).includes(readStarter(draft)) ? setStarter(draft, starterOf(draft.piece)) : draft;
 }
 
 /** What a fresh browser starts with: an open 8 × 8, the piece bottom-left facing north, the goal top-right, every ability. */
