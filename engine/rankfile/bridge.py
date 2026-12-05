@@ -54,7 +54,7 @@ def solve_step(seconds: float = 0.15) -> str:
     """Work on the check for about `seconds`, then report how far it got (counts and words, never the route)."""
     global _search
     if _search is None:
-        return json.dumps({"done": True, "case": 0, "cases": 0, "unit": "board", "positions": 0, "results": []})
+        return json.dumps({"done": True, "case": 0, "cases": 0, "unit": "board", "piece": "", "positions": 0, "results": []})
     progress = _search.step(float(seconds))
     if progress["done"]:
         _search = None  # an answer is given once; asking again gets "nothing running"

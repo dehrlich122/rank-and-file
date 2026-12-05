@@ -32,7 +32,7 @@ MAX_STATES = 200_000  # positions kept per board before it gives up
 WORK_FACTOR = 8  # queue pushes allowed per position of `max_states`: a cap on work, not only on distinct positions
 RUN_SECONDS = 60.0  # how long `run()` works when it is given no slice of its own, before it gives up
 CALLS = ("move", "jump", "turn_left", "turn_right", "wait", "pick_up", "capture_left", "capture_right", "bridge")  # the plain calls, for whichever the piece has
-ALWAYS = ("move", "jump")  # the piece's way of getting about is never locked away
+ALWAYS = ("move", "jump")  # these are tried whether or not the level lists them; if it does lock one, the engine refuses each call
 TURNS = ("turn_left", "turn_right")
 
 ROUTE, NO_ROUTE, GAVE_UP, CLOCKS, EXAMINER = "route", "no_route", "gave_up", "clocks", "examiner"
@@ -205,5 +205,5 @@ def _key(world: World, last: str, heard: frozenset) -> tuple:
     What a piece carries is in `collected` (a key's stone goes there as its name goes into the satchel), and a piece
     that lands has no facing that changes what can happen (the jump only draws it), so it is left out."""
     timers = tuple(world.ticks["action"] % timer.every for timer in world.board.timers.values())
-    foes = tuple((foe.pos, foe.index, foe.heading, foe.gone) for foe in world.foes)
+    foes = tuple((foe.pos, foe.index, foe.heading, foe.gone, foe.captured) for foe in world.foes)
     return (world.pos, None if world.jumps else world.facing, frozenset(world.opened), frozenset(world.crossed), frozenset(world.collected), frozenset(world.bridged), foes, timers, heard, last == "move")
