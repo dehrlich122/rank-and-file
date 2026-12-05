@@ -40,6 +40,12 @@ export function withEnemy(draft: Draft, index: number, enemy: DraftEnemy): Draft
   return { ...draft, enemies: draft.enemies.map((old, i) => (i === index ? enemy : old)) };
 }
 
+/** The draft with another piece: `abilities` is the engine's list for it. Keeps the ticks the two pieces share, and always ticks its way of moving (the first). */
+export function withPiece(draft: Draft, piece: string, abilities: string[]): Draft {
+  if (draft.piece === piece) return draft;
+  return { ...draft, piece, api: abilities.filter((name, i) => i === 0 || draft.api.includes(name)) };
+}
+
 /** A new tile of this kind with the details it needs (`needs`: the engine's list, from `editorOptions`). */
 export function newCell(tile: TileKind, needs: string[]): Cell {
   const cell: Cell = { tile };
