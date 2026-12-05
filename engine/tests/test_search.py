@@ -13,7 +13,7 @@ from rankfile import bridge
 from rankfile import search as search_module
 from rankfile.constraints import code_lines
 from rankfile.levels import parse_level
-from rankfile.runner import unmet_objectives
+from rankfile.runner import run_level, unmet_objectives
 from rankfile.search import (
     CLOCKS,
     EXAMINER,
@@ -183,6 +183,14 @@ def test_a_position_remembers_what_the_satchel_holds_through_the_stones_picked_u
     assert search_module._key(before, "", frozenset()) != search_module._key(after, "", frozenset())
 
 
+def test_a_position_remembers_whether_a_gone_foe_was_captured_or_fell():
+    level = made(enemies=[{"kind": "patrol", "route": ["b2", "b3"]}])
+    captured, fallen = World(level), World(level)
+    for world, was_captured in ((captured, True), (fallen, False)):
+        world.foes[0].gone, world.foes[0].captured = True, was_captured
+    assert search_module._key(captured, "", frozenset()) != search_module._key(fallen, "", frozenset())
+
+
 def test_an_examiner_level_with_a_key_stays_an_examiner_level_and_a_clocked_one_stays_clocked():
     level = made(**KNIGHT, **VAULT, examine={"function": "gallop", "calls": [{}]})
     assert RouteSearch(level).status == EXAMINER
@@ -280,6 +288,13 @@ def test_the_check_goes_through_the_bridge_in_slices():
     assert refused["ok"] is False and "error" in refused
 
 
+def test_a_solve_step_with_nothing_running_names_every_field_a_step_has():
+    bridge._search = None
+    idle = json.loads(bridge.solve_step(0.05))
+    busy = finish(Search(made()))
+    assert set(idle) == set(busy) and idle["piece"] == "" and idle["done"] is True
+
+
 @pytest.mark.parametrize("path", LEVEL_FILES, ids=lambda path: path.stem)
 def test_every_repo_board_gets_the_same_answer_sliced_or_whole(path):
     data = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -313,6 +328,17 @@ def test_the_lines_counted_are_the_lines_of_the_code_the_scripts_write():
             search.run()
             if search.status == ROUTE:
                 assert search.lines == code_lines("\n".join(solve.write_code(case.level, search.actions))), (path.stem, case.label)
+
+
+def test_the_code_written_for_a_knights_route_solves_its_board():
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import solve
+
+    for level in (made(**JUMPER, map=OPEN), made(**KNIGHT, map=DOORED, legend=DOORED_LEGEND)):
+        search = searched(level)
+        assert search.status == ROUTE and any(action[0] == "jump" for action in search.actions)
+        code = chr(10).join(solve.write_code(level, search.actions))
+        assert run_level(level, code).status == "solved"
 
 
 # The hard limits (M5.3-S): no board may run for ever or eat the machine.

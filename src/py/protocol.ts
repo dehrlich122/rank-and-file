@@ -145,7 +145,7 @@ export interface SolveProgress {
   case: number; // the board (or hidden-goal place) it is on, from 1
   cases: number;
   unit: "board" | "place"; // what a case is: another board, or another square the hidden goal might be on
-  piece: string; // the level's piece ("pawn", "knight"): the words of an answer follow what it tried
+  piece: string; // the level's piece ("pawn", "knight"): the words of an answer follow what it tried; empty when no check is running
   positions: number; // positions reached on that board so far
   results: Array<{ label: string; where: string; status: SolveStatus; lines: number | null; positions: number }>; // the boards finished
 }
