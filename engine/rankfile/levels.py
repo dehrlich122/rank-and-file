@@ -73,16 +73,12 @@ ENEMY_KEYS = {
 }
 OPEN_GROUND = (Tile.FLOOR, Tile.WAYPOINT, Tile.GEM, Tile.PLANK, Tile.RUNE)
 
-# Abilities the editor does not offer yet: keys and doors reach it in M5.5, so until then they could do nothing
-# on its boards. Take the names out of this set in M5.5. Levels, the Codex and the checker still read piece.ABILITIES.
-EDITOR_HIDDEN_ABILITIES = {"pick_up", "inventory"}
-
-
 def editor_options() -> dict:
     """What the level editor (M4.2) offers, read from the checker's own tables, so the editor keeps no rules of its own."""
     return {
         "max_side": MAX_SIDE,
-        "pieces": {name: [a for a in piece.ABILITIES if a not in EDITOR_HIDDEN_ABILITIES] for name, piece in PIECES.items()},
+        "pieces": {name: list(piece.ABILITIES) for name, piece in PIECES.items()},
+        "landing": sorted(name for name, piece in PIECES.items() if piece.LANDS),  # the pieces that land on squares (M5.5)
         "tiles": {tile.value: {"needs": sorted(TILE_DETAILS.get(tile, (set(), set()))[0]), "may": sorted(TILE_DETAILS.get(tile, (set(), set()))[1])} for tile in Tile},
         "enemies": {kind: sorted(keys - {"kind"}) for kind, keys in ENEMY_KEYS.items()},
         "clocks": list(CLOCKS),
@@ -705,19 +701,20 @@ def _parse_details(symbol: str, tile: Tile, meaning: dict) -> dict:
 
 
 def _check_keys_and_doors(boards: list[Level]) -> None:
-    """Keys and doors are the knight's, every door wants a key some board of the level has, and the names are all
-    text or all whole numbers (M5.3)."""
-    if any(level.piece != "knight" and (level.board.keys or level.board.doors) for level in boards):
-        raise LevelError("keys and doors are for the knight: the pawn learns them in M5.5", at={"field": "piece"})
+    """Keys and doors are the knight's, every door wants a key on its own board, and the names are all text or all
+    whole numbers across the level (M5.3, M5.5)."""
+    for level in boards:
+        if level.piece != "knight" and (level.board.keys or level.board.doors):
+            raise LevelError(f"keys and doors are for the knight: this level's piece is the {level.piece}", at={"field": "piece"})
     keys = [name for level in boards for name in level.board.keys.values()]
     wanted = [key for level in boards for key in level.board.doors.values()]
     if len({isinstance(name, str) for name in [*keys, *wanted]}) > 1:
         raise LevelError("keys are named with text or with whole numbers, not both in one level", at={"field": "legend"})
     for number, level in enumerate(boards, start=1):
         for pos, key in level.board.doors.items():
-            if key not in keys:
+            if key not in level.board.keys.values():
                 raise LevelError(
-                    f"the door on {square_name(pos)} wants the key {key!r}, and no board of the level has a key with that name",
+                    f"the door on {square_name(pos)} wants the key {key!r}, and this board has no key with that name",
                     at={"square": square_name(pos), **({"board": number} if len(boards) > 1 else {})},
                 )
 

@@ -125,6 +125,7 @@ type LoadLevelResult = { ok: true; level: LevelInfo } | { ok: false; error: stri
 export interface EditorOptions {
   max_side: number;
   pieces: Record<string, string[]>; // a piece's abilities
+  landing: string[]; // the pieces that land on squares instead of stepping onto them (M5.5)
   tiles: Record<string, { needs: string[]; may: string[] }>; // the details each tile kind takes
   enemies: Record<string, string[]>; // the keys each enemy kind takes
   clocks: Clock[];

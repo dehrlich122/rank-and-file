@@ -53,16 +53,39 @@ def test_every_other_level_describes_itself_as_before():
     assert "inventory" not in info["start"]
 
 
-def test_a_door_whose_key_is_on_no_board_is_refused():
-    with pytest.raises(LevelError, match="wants the key 'copper'") as refused:
+def test_a_door_whose_key_is_not_on_its_board_is_refused():
+    with pytest.raises(LevelError) as refused:
         vault("brass", "copper")
+    assert str(refused.value) == "the door on d2 wants the key 'copper', and this board has no key with that name"
     assert refused.value.at == {"square": "d2"}
 
 
-def test_a_key_on_another_board_of_the_level_will_do():
+def test_a_key_on_another_board_of_the_level_will_not_do():
     other = {"map": ". . . . .\n. K . . G\n. . P . .", "legend": {"K": {"tile": "key", "name": "copper"}}}
-    level = vault("brass", "copper", variants=[other])
+    with pytest.raises(LevelError) as refused:
+        vault("brass", "copper", variants=[other])
+    assert str(refused.value) == "the door on d2 wants the key 'copper', and this board has no key with that name"
+    assert refused.value.at == {"square": "d2", "board": 1}
+
+
+def test_a_door_on_the_second_board_wants_a_key_on_the_second_board():
+    door_only = {"map": ". . . . .\n. . . D G\n. . P . .", "legend": {"D": {"tile": "door", "key": "brass"}}}
+    with pytest.raises(LevelError) as refused:
+        vault("brass", "brass", variants=[door_only])
+    assert refused.value.at == {"square": "d2", "board": 2}
+    with_key = {"map": ". . . . .\n. K . D G\n. . P . .", "legend": {"K": {"tile": "key", "name": "brass"}, "D": {"tile": "door", "key": "brass"}}}
+    assert vault("brass", "brass", variants=[with_key]).variants[0].board.doors == {(3, 1): "brass"}
+
+
+def test_a_key_on_the_same_board_will_do_with_another_board_present():
+    other = {"map": ". . . . .\n. K . . G\n. . P . .", "legend": {"K": {"tile": "key", "name": "copper"}}}
+    level = vault("brass", "brass", variants=[other])
     assert level.variants[0].board.keys == {(1, 1): "copper"}
+
+
+def test_a_key_no_door_wants_is_accepted():
+    level = make_level(VAULT.replace("D", "."), piece="knight", api=KNIGHT_API, legend={"K": {"tile": "key", "name": "brass"}})
+    assert level.board.keys == {(1, 1): "brass"}
 
 
 def test_text_and_number_names_cannot_mix_in_one_level():
@@ -376,7 +399,7 @@ def test_a_level_without_keys_and_doors_says_nothing_of_them():
 
 def test_keys_and_doors_are_for_the_knight():
     key, door = {"K": {"tile": "key", "name": "brass"}}, {"D": {"tile": "door", "key": "brass"}}
-    with pytest.raises(LevelError, match="keys and doors are for the knight: the pawn learns them in M5.5") as refused:
+    with pytest.raises(LevelError, match="keys and doors are for the knight: this level's piece is the pawn$") as refused:
         make_level(VAULT, legend={**key, **door})
     assert refused.value.at == {"field": "piece"}
     with pytest.raises(LevelError, match="keys and doors are for the knight"):
