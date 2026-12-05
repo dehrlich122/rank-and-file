@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { SolveProgress } from "../py/protocol";
 import { solveFootnote, solveLines, solveStatus, startSolve } from "./solve";
 
-const progress = (changes: Partial<SolveProgress> = {}): SolveProgress => ({ done: false, case: 1, cases: 1, unit: "board", positions: 0, results: [], ...changes });
+const progress = (changes: Partial<SolveProgress> = {}): SolveProgress => ({ done: false, case: 1, cases: 1, unit: "board", piece: "pawn", positions: 0, results: [], ...changes });
 const result = (status: SolveProgress["results"][number]["status"], extra: Partial<SolveProgress["results"][number]> = {}) => ({ label: "board 1", where: "on board 1", status, lines: null, positions: 10, ...extra });
 
 /** A client that answers solveStart, then each solveStep from the list, and remembers what it was asked. */
@@ -86,10 +86,23 @@ describe("the answers in words", () => {
     expect(solveFootnote(one)).toBeNull();
   });
 
-  it("decline a level with keys or doors in one sentence", () => {
-    const one = progress({ done: true, results: [result("keys", { label: "level", where: "on this level", positions: 0 })] });
-    expect(solveLines(one)).toEqual([{ mark: "skip", text: "Can't judge: this level has keys or doors, and the check doesn't follow them yet. Your own solution, from test-play, shows it can be solved." }]);
-    expect(solveFootnote(one)).toBeNull();
+  it("say what was tried when a pawn has no route, word for word", () => {
+    expect(solveLines(progress({ results: [result("no_route")] }))).toEqual([{ mark: "none", text: "No route found. Every move, turn, wait, capture and plank was tried." }]);
+    const several = solveLines(progress({ cases: 2, results: [result("no_route", { where: "on board 2" })] }));
+    expect(several[0]!.text).toBe("On board 2: no route found. Every move, turn, wait, capture and plank was tried.");
+  });
+
+  it("say what was tried when a knight has no route", () => {
+    expect(solveLines(progress({ piece: "knight", results: [result("no_route")] }))).toEqual([{ mark: "none", text: "No route found. Every jump, wait and pick-up was tried." }]);
+    const several = solveLines(progress({ piece: "knight", cases: 2, results: [result("no_route", { where: "on board 2" })] }));
+    expect(several[0]!.text).toBe("On board 2: no route found. Every jump, wait and pick-up was tried.");
+  });
+
+  it("say the same about keys when it gives up, for every piece", () => {
+    for (const piece of ["pawn", "knight"]) {
+      const [line] = solveLines(progress({ piece, results: [result("gave_up", { positions: 200000 })] }));
+      expect(line).toEqual({ mark: "gave", text: "Gave up after 200,000 positions. It might be solvable; try fewer gems, keys or enemies." });
+    }
   });
 
   it("name each place a hidden goal could be", () => {
