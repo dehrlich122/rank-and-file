@@ -42,7 +42,9 @@ export default async function editorChecks({ browser: b, base, root, check }) {
     await mouse("mouseReleased", z.x, z.y);
     await sleep(200);
   };
-  const tool = (name) => b.evaluate(`[...document.querySelectorAll('.tool')].find((t) => t.querySelector('.tool-name').textContent === ${JSON.stringify(name)}).click()`);
+  /** The palette's tool of that name, as an expression for the page. */
+  const toolBox = (name) => `[...document.querySelectorAll('.tool')].find((t) => t.querySelector('.tool-name').textContent === ${JSON.stringify(name)})`;
+  const tool = (name) => b.evaluate(`${toolBox(name)}.click()`);
   const focusBoard = () => b.evaluate(`document.querySelector('.ed-board').focus()`);
   const problemsText = () => text(".ed-problems");
   const settled = async () => {
@@ -63,6 +65,29 @@ export default async function editorChecks({ browser: b, base, root, check }) {
     await b.waitFor(`document.querySelector('.ed-board .board') && document.querySelector('.tool')`, 90_000, "the editor");
     await settled();
     await focusBoard();
+  }
+
+  /** Catch what Export and the Share dialog save: the file names in window.__saved, the last file's Blob in window.__blob. */
+  const captureDownloads = () =>
+    b.evaluate(`(() => { window.__saved = []; const make = URL.createObjectURL.bind(URL); URL.createObjectURL = (blob) => { window.__blob = blob; return make(blob); }; HTMLAnchorElement.prototype.click = function () { window.__saved.push(this.download); }; })()`);
+  /** Write `content` to a file in a temporary folder, run `use(file)`, and delete the folder. */
+  async function withTempFile(name, content, use) {
+    const dir = mkdtempSync(join(tmpdir(), "rank-and-file-"));
+    try {
+      const file = join(dir, name);
+      writeFileSync(file, content);
+      return await use(file);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  /** Open My levels and give its Import button's file input that file. */
+  async function importFile(file) {
+    await b.send("Page.navigate", { url: `${base}#/editor` });
+    await b.waitFor(`document.querySelector('.editor-list h1')`, 30_000, "My levels");
+    const { root: doc } = await b.send("DOM.getDocument", {});
+    const { nodeId } = await b.send("DOM.querySelector", { nodeId: doc.nodeId, selector: "input[type=file]" });
+    await b.send("DOM.setFileInputFiles", { files: [file], nodeId });
   }
 
   // -- getting in ---------------------------------------------------------------------------------------------
@@ -348,37 +373,24 @@ export default async function editorChecks({ browser: b, base, root, check }) {
     await b.evaluate(`(() => { const t = document.querySelector('[data-field="title"] input'); t.value = 'My Test Level'; t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await tool("Gem");
     await click(3, 3);
-    await b.evaluate(`(() => { window.__saved = []; const make = URL.createObjectURL.bind(URL); URL.createObjectURL = (blob) => { window.__blob = blob; return make(blob); }; HTMLAnchorElement.prototype.click = function () { window.__saved.push(this.download); }; })()`);
+    await captureDownloads();
     await clickButton("Export", ".ed-toolbar");
     const name = await b.evaluate(`window.__saved[0]`);
     expect(name === "my-test-level.yaml", `file name ${name}`);
     const exported = await b.evaluate(`window.__blob.text()`);
     expect(/^title: My Test Level$/m.test(exported) && /^map: \|$/m.test(exported) && /gem/.test(exported), "the file is a level");
-    const dir = mkdtempSync(join(tmpdir(), "rank-and-file-"));
-    try {
-      const file = join(dir, "imported.yaml");
-      writeFileSync(file, exported);
-      await b.send("Page.navigate", { url: `${base}#/editor` });
-      await b.waitFor(`document.querySelector('.editor-list h1')`, 30_000, "My levels");
-      const { root } = await b.send("DOM.getDocument", {});
-      const { nodeId } = await b.send("DOM.querySelector", { nodeId: root.nodeId, selector: "input[type=file]" });
-      await b.send("DOM.setFileInputFiles", { files: [file], nodeId });
+    await withTempFile("imported.yaml", exported, async (file) => {
+      await importFile(file);
       await b.waitFor(`location.hash.startsWith('#/editor/') && document.querySelector('.ed-board .board')`, 60_000, "the imported level");
       const levels = await saved();
       expect(levels.length === 2, `${levels.length} levels saved`);
       expect(new Set(levels.map((l) => l.id)).size === 2, "an import is a new level, not the same one");
       expect(levels.every((l) => l.title === "My Test Level"), "the title came across");
       writeFileSync(file, "this: is [not a level");
-      await b.send("Page.navigate", { url: `${base}#/editor` });
-      await b.waitFor(`document.querySelector('.editor-list h1')`, 30_000, "My levels");
-      const doc = await b.send("DOM.getDocument", {});
-      const input = await b.send("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "input[type=file]" });
-      await b.send("DOM.setFileInputFiles", { files: [file], nodeId: input.nodeId });
+      await importFile(file);
       await b.waitFor(`document.querySelector('.editor-list [role=status]')?.textContent.includes("Couldn't")`, 15_000, "the refusal");
       expect(!(await b.evaluate(`location.hash.startsWith('#/editor/')`)), "a bad file opens nothing");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    });
     return name;
   });
 
@@ -835,7 +847,7 @@ export default async function editorChecks({ browser: b, base, root, check }) {
 
   await check("M4.3: the Share dialog's Download a .yaml file saves the level under its title", async () => {
     await levelWithKeptSolution();
-    await b.evaluate(`(() => { window.__saved = []; const make = URL.createObjectURL.bind(URL); URL.createObjectURL = (blob) => { window.__blob = blob; return make(blob); }; HTMLAnchorElement.prototype.click = function () { window.__saved.push(this.download); }; })()`);
+    await captureDownloads();
     await openShare();
     await clickButton("Download a .yaml file", ".share-out");
     expect((await b.evaluate(`window.__saved[0]`)) === "untitled-level.yaml", "the file is named after the title");
@@ -878,9 +890,8 @@ export default async function editorChecks({ browser: b, base, root, check }) {
   const abilityHeading = () => text('[data-field="api"] legend');
   const abilityBoxes = () =>
     b.evaluate(`[...document.querySelectorAll('[data-field="api"] .check')].map((l) => ({ name: l.querySelector('code').textContent, on: l.querySelector('input').checked }))`);
-  const toolTitle = (name) => b.evaluate(`[...document.querySelectorAll('.tool')].find((t) => t.querySelector('.tool-name').textContent === ${JSON.stringify(name)})?.title ?? ''`);
-  const waitToolTitle = (name, wanted, what) =>
-    b.waitFor(`([...document.querySelectorAll('.tool')].find((t) => t.querySelector('.tool-name').textContent === ${JSON.stringify(name)})?.title ?? '').includes(${JSON.stringify(wanted)})`, 15_000, what);
+  const toolTitle = (name) => b.evaluate(`${toolBox(name)}?.title ?? ''`);
+  const waitToolTitle = (name, wanted, what) => b.waitFor(`(${toolBox(name)}?.title ?? '').includes(${JSON.stringify(wanted)})`, 15_000, what);
   const noisy = (since) => b.logs.slice(since).filter((line) => /\[exception\]|\[console\.error\]|\[log\.error\]/.test(line)).length;
   /** Choose a piece in the Level tab's field, and wait for the heading over the abilities to follow it. */
   async function choosePiece(name) {
@@ -910,10 +921,22 @@ export default async function editorChecks({ browser: b, base, root, check }) {
     await tool("Select");
     await click(x, y);
   };
-  /** The names the saved level gives its keys, and the keys its doors want, in the file's own types. */
-  const savedNames = (tile, field) =>
-    `(() => { const s = JSON.parse(localStorage.getItem('rank-and-file:editor') ?? '{"levels":{}}'); const data = Object.values(s.levels)[0]?.data ?? {};
+  /** The key names (field "name") or the keys wanted (field "key") a saved level, the one with that id or else the first, gives its key or door tiles, in the file's own types: an expression for the page. */
+  const namesExpr = (tile, field, id) =>
+    `(() => { const s = JSON.parse(localStorage.getItem('rank-and-file:editor') ?? '{"levels":{}}'); const data = (${id === undefined ? "Object.values(s.levels)[0]" : `s.levels[${JSON.stringify(id)}]`})?.data ?? {};
       return Object.values(data.legend ?? {}).filter((e) => e && typeof e === 'object' && e.tile === ${JSON.stringify(tile)}).map((e) => e[${JSON.stringify(field)}]); })()`;
+  /** The same names as JSON text, to compare here in Node. */
+  const namesIn = (id, tile, field) => b.evaluate(`JSON.stringify(${namesExpr(tile, field, id)})`);
+  /** On a knight's level with a key and a door painted: name the key 12, have the door want 12, and wait for the engine and the saved level to agree. */
+  async function nameKeyAndDoorTwelve() {
+    for (const [x, y, label] of [[1, 2, "The key's name"], [6, 5, "The key it wants"]]) {
+      await selectSquare(x, y);
+      await setValue(label, "12");
+    }
+    await afterEdit();
+    expect((await problemsText()).includes(PROBLEM_NONE), `problems after naming the key 12: ${await problemsText()}`);
+    await b.waitFor(`JSON.stringify(${namesExpr("key", "name")}) === '[12]' && JSON.stringify(${namesExpr("door", "key")}) === '[12]'`, 15_000, "the saved level to name the key 12");
+  }
   /** A knight's board where the goal can be reached only through the door, with the key a jump from the start. */
   const knightBoard = async () => {
     await knightLevel();
@@ -922,6 +945,12 @@ export default async function editorChecks({ browser: b, base, root, check }) {
     await click(5, 6); // the goal's other way in
     await setAbility("pick_up", true);
   };
+  /** A program that takes the key, goes through the door and reaches the goal on knightBoard()'s board (written for it). */
+  const KNIGHT_ROUTE = "knight.jump(1, 2)\nknight.pick_up()\nknight.jump(1, 2)\nknight.jump(1, 2)\nknight.jump(2, 1)\nknight.jump(1, -2)\nknight.jump(1, 2)\n";
+  const ringsOnBoard = () => b.evaluate(`document.querySelectorAll('.board-host .board .landings *').length`);
+  const satchelBoxes = () => b.evaluate(`document.querySelectorAll('.board-host .satchel-box').length`);
+  const waitSatchelKey = () =>
+    b.waitFor(`[...document.querySelectorAll('.board-host .satchel-chip-name')].some((e) => e.textContent === 'key')`, 20_000, "the satchel to show the key");
   const PROBLEM_NONE = "None. The engine accepts this level.";
 
   await check("M5.5: a new level can be a knight's: the heading, the abilities and the palette's words follow the piece, and Undo and Redo take it back and forth", async () => {
@@ -955,7 +984,7 @@ export default async function editorChecks({ browser: b, base, root, check }) {
     await knightLevel();
     for (const [name, hint] of [["Key", "Picked up with pick_up(), and kept in the satchel"], ["Door", "Opens only for a piece carrying its key"]]) {
       expect((await toolTitle(name)).includes(hint), `${name}'s hint: ${await toolTitle(name)}`);
-      const group = await b.evaluate(`[...document.querySelectorAll('.tool')].find((t) => t.querySelector('.tool-name').textContent === ${JSON.stringify(name)}).closest('.pal-tools').previousElementSibling.textContent`);
+      const group = await b.evaluate(`${toolBox(name)}.closest('.pal-tools').previousElementSibling.textContent`);
       expect(group === "Words", `${name} is in the "${group}" group`);
     }
     await paintKeyAndDoor();
@@ -998,16 +1027,9 @@ export default async function editorChecks({ browser: b, base, root, check }) {
     const logs = b.logs.length;
     await knightLevel();
     await paintKeyAndDoor();
-    await selectSquare(1, 2);
-    await setValue("The key's name", "12");
-    await selectSquare(6, 5);
-    await setValue("The key it wants", "12");
-    await afterEdit();
-    expect((await problemsText()).includes(PROBLEM_NONE), `problems: ${await problemsText()}`);
+    await nameKeyAndDoorTwelve();
     // compared here, in Node: the saved legend holds the number 12, not the text "12"
-    const names = async (tile, field) => JSON.stringify(await b.evaluate(savedNames(tile, field)));
-    await b.waitFor(`JSON.stringify(${savedNames("key", "name")}) === '[12]' && JSON.stringify(${savedNames("door", "key")}) === '[12]'`, 15_000, "the saved level to name the key 12");
-    expect((await names("key", "name")) === "[12]" && (await names("door", "key")) === "[12]", "the saved names are numbers");
+    expect((await namesIn(undefined, "key", "name")) === "[12]" && (await namesIn(undefined, "door", "key")) === "[12]", "the saved names are numbers");
     await selectSquare(6, 5);
     expect((await getValue("The key it wants")) === "12", "the field still shows 12");
     expect(noisy(logs) === 0, "the console logged an error");
@@ -1036,17 +1058,18 @@ export default async function editorChecks({ browser: b, base, root, check }) {
     await knightBoard();
     await settled();
     await testPlay();
-    const first = await b.evaluate(`({ boxes: document.querySelectorAll('.board-host .satchel-box').length, chips: document.querySelectorAll('.board-host .satchel-chip-name').length, rings: document.querySelectorAll('.board-host .board .landings *').length })`);
-    expect(first.boxes === 1 && first.chips === 0, `the satchel panel: ${first.boxes} shown, ${first.chips} keys in it`);
-    expect(first.rings > 0, "the board shows the knight's landing squares");
+    const boxes = await satchelBoxes();
+    const chips = await b.evaluate(`document.querySelectorAll('.board-host .satchel-chip-name').length`);
+    expect(boxes === 1 && chips === 0, `the satchel panel: ${boxes} shown, ${chips} keys in it`);
+    expect((await ringsOnBoard()) > 0, "the board shows the knight's landing squares");
     // up to the door without picking the key up: the door's own words
     await runProgram("knight.jump(1, 2)\nknight.jump(1, 2)\nknight.jump(1, 2)\nknight.jump(2, 1)\nknight.jump(1, -2)\n");
     expect((await text(".outcome")).includes("is locked"), "landing on the door without its key says the door is locked");
     expect(!(await text(".outcome")).includes("Solved"), "that run is not a solution");
     // the key, then the door, then the goal
-    await runProgram("knight.jump(1, 2)\nknight.pick_up()\nknight.jump(1, 2)\nknight.jump(1, 2)\nknight.jump(2, 1)\nknight.jump(1, -2)\nknight.jump(1, 2)\n");
+    await runProgram(KNIGHT_ROUTE);
     expect((await text(".outcome")).includes("Solved"), "taking the key and going through the door solves the level");
-    await b.waitFor(`[...document.querySelectorAll('.board-host .satchel-chip-name')].some((e) => e.textContent === 'key')`, 20_000, "the satchel to show the key");
+    await waitSatchelKey();
     expect(noisy(logs) === 0, "the console logged an error");
   });
 
@@ -1061,10 +1084,6 @@ export default async function editorChecks({ browser: b, base, root, check }) {
   };
   /** The first level's id, as the editor's address names it. */
   const levelId = async () => (await b.evaluate(`location.hash`)).split("/")[2];
-  /** The key names (field "name") or the keys wanted (field "key") a saved level gives its key or door tiles, in the file's own types. */
-  const namesIn = (id, tile, field) =>
-    b.evaluate(`(() => { const s = JSON.parse(localStorage.getItem('rank-and-file:editor') ?? '{"levels":{}}'); const data = s.levels[${JSON.stringify(id)}]?.data ?? {};
-      return JSON.stringify(Object.values(data.legend ?? {}).filter((e) => e && typeof e === 'object' && e.tile === ${JSON.stringify(tile)}).map((e) => e[${JSON.stringify(field)}])); })()`);
   /** Whether two saved levels hold the same data apart from their ids (keys in any order), and which top-level keys differ. */
   const sameData = (a, c) =>
     b.evaluate(`(() => { const s = JSON.parse(localStorage.getItem('rank-and-file:editor') ?? '{"levels":{}}');
@@ -1074,10 +1093,6 @@ export default async function editorChecks({ browser: b, base, root, check }) {
       const keys = [...new Set([...Object.keys(one), ...Object.keys(two)])].filter((k) => k !== 'id');
       const differing = keys.filter((k) => JSON.stringify(canon(one[k])) !== JSON.stringify(canon(two[k])));
       return { same: differing.length === 0, differing }; })()`);
-  /** A program that takes the key, goes through the door and reaches the goal on knightBoard()'s board (written for it). */
-  const KNIGHT_ROUTE = "knight.jump(1, 2)\nknight.pick_up()\nknight.jump(1, 2)\nknight.jump(1, 2)\nknight.jump(2, 1)\nknight.jump(1, -2)\nknight.jump(1, 2)\n";
-  const ringsOnBoard = () => b.evaluate(`document.querySelectorAll('.board-host .board .landings *').length`);
-  const satchelBoxes = () => b.evaluate(`document.querySelectorAll('.board-host .satchel-box').length`);
 
   await check("M5.5: with no progress, a Chapter 8 level can be copied into the editor: the engine accepts it, it is a knight's with keys and doors, and it carries no hints, starter, lesson or chapter", async () => {
     const logs = b.logs.length;
@@ -1118,31 +1133,16 @@ export default async function editorChecks({ browser: b, base, root, check }) {
   await check("M5.5: a knight level with a key named 12 is exported and imported: a second level with the same data, the piece and the number names across", async () => {
     const logs = b.logs.length;
     await knightBoard();
-    for (const [x, y, label] of [[1, 2, "The key's name"], [6, 5, "The key it wants"]]) {
-      await selectSquare(x, y);
-      await setValue(label, "12");
-    }
-    await afterEdit();
-    expect((await problemsText()).includes(PROBLEM_NONE), `problems before the export: ${await problemsText()}`);
-    await b.waitFor(`JSON.stringify(${savedNames("key", "name")}) === '[12]' && JSON.stringify(${savedNames("door", "key")}) === '[12]'`, 15_000, "the saved level to name the key 12");
+    await nameKeyAndDoorTwelve();
     const firstId = await levelId();
-    await b.evaluate(`(() => { window.__saved = []; const make = URL.createObjectURL.bind(URL); URL.createObjectURL = (blob) => { window.__blob = blob; return make(blob); }; HTMLAnchorElement.prototype.click = function () { window.__saved.push(this.download); }; })()`);
+    await captureDownloads();
     await clickButton("Export", ".ed-toolbar");
     expect(/\.yaml$/.test((await b.evaluate(`window.__saved[0] ?? ''`)) ), "Export saves a .yaml file");
     const exported = await b.evaluate(`window.__blob.text()`);
-    const dir = mkdtempSync(join(tmpdir(), "rank-and-file-"));
-    try {
-      const file = join(dir, "knight-level.yaml");
-      writeFileSync(file, exported);
-      await b.send("Page.navigate", { url: `${base}#/editor` });
-      await b.waitFor(`document.querySelector('.editor-list h1')`, 30_000, "My levels");
-      const { root: doc } = await b.send("DOM.getDocument", {});
-      const { nodeId } = await b.send("DOM.querySelector", { nodeId: doc.nodeId, selector: "input[type=file]" });
-      await b.send("DOM.setFileInputFiles", { files: [file], nodeId });
+    await withTempFile("knight-level.yaml", exported, async (file) => {
+      await importFile(file);
       await b.waitFor(`location.hash.startsWith('#/editor/') && document.querySelector('.ed-board .board') && document.querySelector('.props')`, 60_000, "the imported level");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    });
     await settled();
     const secondId = await levelId();
     expect(secondId && secondId !== firstId, "an import is a second level, not the first again");
@@ -1182,7 +1182,7 @@ export default async function editorChecks({ browser: b, base, root, check }) {
     expect((await satchelBoxes()) === 1, "the shared level shows the satchel");
     await runProgram(KNIGHT_ROUTE);
     expect((await text(".outcome")).includes("Solved"), "the same program solves the shared level");
-    await b.waitFor(`[...document.querySelectorAll('.board-host .satchel-chip-name')].some((e) => e.textContent === 'key')`, 20_000, "the satchel to show the key");
+    await waitSatchelKey();
     await expectNoProgress("after solving the shared level");
     expect(noisy(logs) === 0, "the console logged an error");
   });
@@ -1196,19 +1196,10 @@ export default async function editorChecks({ browser: b, base, root, check }) {
       if (entry && typeof entry === "object" && entry.tile === "key") entry.name = "12";
       if (entry && typeof entry === "object" && entry.tile === "door") entry.key = "12";
     }
-    const dir = mkdtempSync(join(tmpdir(), "rank-and-file-"));
-    try {
-      const file = join(dir, "text-names.yaml");
-      writeFileSync(file, JSON.stringify(level));
-      await b.send("Page.navigate", { url: `${base}#/editor` });
-      await b.waitFor(`document.querySelector('.editor-list h1')`, 30_000, "My levels");
-      const document_ = (await b.send("DOM.getDocument", {})).root.nodeId;
-      const field = await b.send("DOM.querySelector", { nodeId: document_, selector: "input[type=file]" });
-      await b.send("DOM.setFileInputFiles", { files: [file], nodeId: field.nodeId });
+    await withTempFile("text-names.yaml", JSON.stringify(level), async (file) => {
+      await importFile(file);
       await b.waitFor(`location.hash.startsWith('#/editor/') && document.querySelector('.ed-board .board') && document.querySelector('.props')`, 60_000, "the imported level");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    });
     await settled();
     const id = await levelId();
     const textNames = async () => (await namesIn(id, "key", "name")) === '["12"]' && (await namesIn(id, "door", "key")) === '["12"]';
