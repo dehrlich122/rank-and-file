@@ -838,7 +838,6 @@ export function mountEditor(root: HTMLElement, client: PyClient, id: string, onT
       if (!live) return;
       options = loaded;
       tools = buildTools(options, first.piece);
-      toolsPiece = first.piece;
       tool = tools.find((t) => t.id === "select") ?? tools[0] ?? null;
       renderPalette();
       renderToolbar();

@@ -162,13 +162,13 @@ function squareFields(ctx: PropsContext): HTMLElement {
     };
     ctx.change((d) => withCell(d, selection.pos, edited(d.cells[y]?.[x] ?? cell)), burst ?? `square:${squareName(selection.pos)}:${key}`);
   };
+  const notes = notesFor(draft.piece);
   const controls = keys.map((key) => {
     const label = DETAIL_LABELS[cell.tile]?.[key] ?? key;
     const k = key as keyof Cell;
     const value = cell[k];
     if (key === "every" || key === "open") return field(label, numberInput(value as number | undefined, 1, (n) => set(k, n)), undefined, key);
     if (key === "clock") return field(label, select((value as string | undefined) ?? options.timed_gate.clock, options.clocks, (c) => set(k, c as Clock)), undefined, key);
-    const notes = notesFor(draft.piece);
     if (key === "text") return field(label, textArea((value as string | undefined) ?? "", 3, (t) => set(k, t)), notes[key], key);
     // a key's name and the name a door wants: text or a whole number; a name the level already has keeps its kind, other digits are a number
     if (key === "name" || (key === "key" && cell.tile === "door")) {
