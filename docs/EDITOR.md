@@ -19,11 +19,27 @@ the rest of the app are in `docs/UI.md`.
     squares a rook attacks), and from the draft otherwise.
   - Test-play is `mountLevel(…, testPlaySource(draft), testPlayHost(…))` (`src/ui/levelHost.ts`): no lesson and
     no progress kept; the level's own hints, its stars, and the offer of a solution once one is kept.
+- **The Knight tier in the editor** (M5.5, `docs/M5/M5.5.md`):
+  - **A level's piece is chosen on the Level tab** (`withPiece` in `edit.ts`: the ticks both pieces share
+    stay, the piece's way of moving, the first name in the engine's list, is ticked). Nothing on the board is
+    removed: what no longer fits the piece is the engine's to say, in Problems (`at: {field: "piece"}`).
+  - **Keys and doors** are two palette tools outside `TILE_SPRITE` (the board draws them with
+    `src/ui/keyDoor.ts`, and so does the palette). A `Cell` keeps a key's `name` and a door's `key` with
+    the type the file gave; a typed name of digits only is a number (`src/editor/keys.ts`). The door's
+    field suggests the key names of every board; it never judges one.
+  - **The words follow the piece:** `editor_options()["landing"]` says which pieces land on squares, and
+    the palette's hints are rebuilt when the level's piece changes. No text in the editor names a piece.
+  - **The solvability search plays the level's own piece** (`search.py`: the actions come from the piece's
+    class). It still declines examiner levels and code clocks. An examiner's block is not edited anywhere:
+    it rides in `draft.extra` (M5.5 decision 3).
+  - **Nothing in the editor reads progress** *(Designer, 2026-11-17)*: every piece, ability and tile is open
+    to every player. Keep it so.
 - **The Sandbox's scratch level** (QA-061, `docs/M4/M4.4-QA-061.md`; routes `#/free/sandbox` and
   `#/free/sandbox/board`) is the editor and the level screen opened on one level of the player's own:
   - `src/editor/scratch.ts` keeps that level and the code typed against it under the Sandbox's own key, apart
     from My levels, so it is never listed, named or shared. Reset progress leaves it alone; Start over (in the
-    editor) puts back the starting 8 × 8 with every ability on, and the starting code.
+    editor) puts back the starting 8 × 8 with every ability on, and the starting code. A starting code
+    nobody changed follows the board's piece (M5.5).
   - `#/free/sandbox` is `mountLevel(…, testPlaySource(draft), sandboxHost(scratch))`: no lesson, tier, hints,
     solution or stars. A scratch level the engine refuses opens the editor instead, where Problems says why.
   - `#/free/sandbox/board` is `mountEditor(…, scratch)`. `PropsContext.scratch` hides what is about naming and
