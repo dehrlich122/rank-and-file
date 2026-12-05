@@ -1187,6 +1187,43 @@ export default async function editorChecks({ browser: b, base, root, check }) {
     expect(noisy(logs) === 0, "the console logged an error");
   });
 
+  await check("M5.5: a key and its door named with the same digits as text (from a file) can be edited back into agreement: retyping the digits in the door's field keeps the text, and the engine still accepts the level", async () => {
+    const logs = b.logs.length;
+    await knightBoard();
+    // the file: this very level, with its key and its door both named "12" as text (built here, in Node; JSON is a YAML file too)
+    const [level] = await saved();
+    for (const entry of Object.values(level.legend ?? {})) {
+      if (entry && typeof entry === "object" && entry.tile === "key") entry.name = "12";
+      if (entry && typeof entry === "object" && entry.tile === "door") entry.key = "12";
+    }
+    const dir = mkdtempSync(join(tmpdir(), "rank-and-file-"));
+    try {
+      const file = join(dir, "text-names.yaml");
+      writeFileSync(file, JSON.stringify(level));
+      await b.send("Page.navigate", { url: `${base}#/editor` });
+      await b.waitFor(`document.querySelector('.editor-list h1')`, 30_000, "My levels");
+      const document_ = (await b.send("DOM.getDocument", {})).root.nodeId;
+      const field = await b.send("DOM.querySelector", { nodeId: document_, selector: "input[type=file]" });
+      await b.send("DOM.setFileInputFiles", { files: [file], nodeId: field.nodeId });
+      await b.waitFor(`location.hash.startsWith('#/editor/') && document.querySelector('.ed-board .board') && document.querySelector('.props')`, 60_000, "the imported level");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    await settled();
+    const id = await levelId();
+    const textNames = async () => (await namesIn(id, "key", "name")) === '["12"]' && (await namesIn(id, "door", "key")) === '["12"]';
+    expect(await textNames(), "the imported key and door names are the text 12");
+    expect((await problemsText()).includes(PROBLEM_NONE), `problems after the import: ${await problemsText()}`);
+    await selectSquare(6, 5);
+    expect((await getValue("The key it wants")) === "12", "the door's field shows 12");
+    await setValue("The key it wants", "12"); // the same digits again, as a person retyping them would
+    await afterEdit();
+    expect(await textNames(), "the retyped names are still the text 12");
+    expect((await problemsText()).includes(PROBLEM_NONE), `problems after retyping the door's digits: ${await problemsText()}`);
+    expect((await getValue("The key it wants")) === "12", "the door's field still shows 12");
+    expect(noisy(logs) === 0, "the console logged an error");
+  });
+
   await check("editor checks leave nothing behind", async () => {
     await b.evaluate(`localStorage.clear()`);
   });
