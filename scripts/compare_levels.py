@@ -19,8 +19,8 @@ sys.path.insert(0, str(ROOT / "engine"))
 
 from rankfile.levels import parse_level  # noqa: E402
 
-DRAWN = ("id", "title", "trains", "brief", "piece", "width", "height", "tiles", "signs", "runes", "questions", "enemies", "goal", "goal_spots")
-DRAWN_START = ("pos", "facing", "opened", "crossed", "collected", "planks", "bridged", "enemies", "tick", "lost")
+DRAWN = ("id", "title", "trains", "brief", "piece", "width", "height", "tiles", "signs", "runes", "questions", "enemies", "goal", "goal_spots", "keys", "doors")
+DRAWN_START = ("pos", "facing", "opened", "crossed", "collected", "planks", "bridged", "enemies", "tick", "lost", "inventory")
 
 
 def differences(wanted: dict, got: dict, keys) -> list[str]:

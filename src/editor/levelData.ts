@@ -147,7 +147,7 @@ function fail(message: string): never {
 // -- export ---------------------------------------------------------------------------------------------
 
 /** What each tile's legend symbol looks like first, in the repo's own style. */
-const PREFERRED: Partial<Record<TileKind, string>> = { sign: "S", rune: "R", gate: "X", timed_gate: "T", pit: "O", waypoint: "W", gem: "$", plank: "L" };
+const PREFERRED: Partial<Record<TileKind, string>> = { sign: "S", rune: "R", gate: "X", timed_gate: "T", pit: "O", waypoint: "W", gem: "$", plank: "L", key: "K", door: "D" };
 const POOL = "ABCDEFHIJKMNQSTUVXYZabcdefghijklmnopqrstuvwxyz0123456789@%&*+=~";
 
 /** A cell's legend entry: the bare tile name when it has no details, else `{tile, ...details}`. */
