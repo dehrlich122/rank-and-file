@@ -1050,6 +1050,143 @@ export default async function editorChecks({ browser: b, base, root, check }) {
     expect(noisy(logs) === 0, "the console logged an error");
   });
 
+  // -- M5.5 (E2): a lesson level copied, a knight level exported, imported and shared, none of it needing progress --------
+  // The solved-level count and the lesson-level entries in the curriculum's progress: "no progress" means both are 0.
+  const progressFacts = () =>
+    b.evaluate(`(() => { let p = {}; try { p = JSON.parse(localStorage.getItem('rank-and-file:progress') ?? '{}') ?? {}; } catch {} const e = Object.entries(p);
+      return { solved: e.filter(([, v]) => v && v.stars > 0).length, lessons: e.filter(([k]) => /^ch\\d/.test(k)).length }; })()`);
+  const expectNoProgress = async (when) => {
+    const p = await progressFacts();
+    expect(p.solved === 0 && p.lessons === 0, `${when}: progress has ${p.solved} solved levels and ${p.lessons} lesson entries`);
+  };
+  /** The first level's id, as the editor's address names it. */
+  const levelId = async () => (await b.evaluate(`location.hash`)).split("/")[2];
+  /** The key names (field "name") or the keys wanted (field "key") a saved level gives its key or door tiles, in the file's own types. */
+  const namesIn = (id, tile, field) =>
+    b.evaluate(`(() => { const s = JSON.parse(localStorage.getItem('rank-and-file:editor') ?? '{"levels":{}}'); const data = s.levels[${JSON.stringify(id)}]?.data ?? {};
+      return JSON.stringify(Object.values(data.legend ?? {}).filter((e) => e && typeof e === 'object' && e.tile === ${JSON.stringify(tile)}).map((e) => e[${JSON.stringify(field)}])); })()`);
+  /** Whether two saved levels hold the same data apart from their ids (keys in any order), and which top-level keys differ. */
+  const sameData = (a, c) =>
+    b.evaluate(`(() => { const s = JSON.parse(localStorage.getItem('rank-and-file:editor') ?? '{"levels":{}}');
+      const canon = (v) => Array.isArray(v) ? v.map(canon) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v;
+      const one = s.levels[${JSON.stringify(a)}]?.data, two = s.levels[${JSON.stringify(c)}]?.data;
+      if (!one || !two) return { same: false, differing: ['(a level is missing)'] };
+      const keys = [...new Set([...Object.keys(one), ...Object.keys(two)])].filter((k) => k !== 'id');
+      const differing = keys.filter((k) => JSON.stringify(canon(one[k])) !== JSON.stringify(canon(two[k])));
+      return { same: differing.length === 0, differing }; })()`);
+  /** A program that takes the key, goes through the door and reaches the goal on knightBoard()'s board (written for it). */
+  const KNIGHT_ROUTE = "knight.jump(1, 2)\nknight.pick_up()\nknight.jump(1, 2)\nknight.jump(1, 2)\nknight.jump(2, 1)\nknight.jump(1, -2)\nknight.jump(1, 2)\n";
+  const ringsOnBoard = () => b.evaluate(`document.querySelectorAll('.board-host .board .landings *').length`);
+  const satchelBoxes = () => b.evaluate(`document.querySelectorAll('.board-host .satchel-box').length`);
+
+  await check("M5.5: with no progress, a Chapter 8 level can be copied into the editor: the engine accepts it, it is a knight's with keys and doors, and it carries no hints, starter, lesson or chapter", async () => {
+    const logs = b.logs.length;
+    await b.send("Page.navigate", { url: `${base}?fresh=${Date.now()}#/editor` });
+    await b.waitFor(`document.querySelector('.ed-copy select')`, 60_000, "the copy picker");
+    await expectNoProgress("before the copy");
+    const picked = await b.evaluate(`(() => { const s = document.querySelector('.ed-copy select'); const i = [...s.options].findIndex((o) => o.value === 'ch08-l03'); if (i < 0) return false; s.selectedIndex = i; s.dispatchEvent(new Event('change', { bubbles: true })); return s.value === 'ch08-l03'; })()`);
+    expect(picked, "the copy picker lists ch08-l03");
+    await clickButton("Copy it", ".ed-copy");
+    await b.waitFor(`location.hash.startsWith('#/editor/') && document.querySelector('.ed-board .board') && document.querySelector('.props')`, 60_000, "the copy");
+    await settled();
+    expect((await problemsText()).includes(PROBLEM_NONE), `the engine does not accept the copy: ${(await problemsText()).slice(0, 160)}`);
+    await openTab("Level");
+    expect((await abilityHeading()) === "The knight can" && (await getValue("Piece")) === "Knight", `the heading says "${await abilityHeading()}"`);
+    const squares = await b.evaluate(`({ keys: document.querySelectorAll('.ed-board .board g.key').length, doors: document.querySelectorAll('.ed-board .board g.door').length })`);
+    expect(squares.keys >= 1 && squares.doors >= 1, `on the board: ${squares.keys} keys, ${squares.doors} doors`);
+    // select a door by clicking it on the board: its key field names a key
+    const at = await b.evaluate(`(() => { const r = document.querySelector('.ed-board .board g.door').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await tool("Select");
+    await mouse("mouseMoved", at.x, at.y);
+    await mouse("mousePressed", at.x, at.y);
+    await mouse("mouseReleased", at.x, at.y);
+    await sleep(150);
+    expect(await b.evaluate(`!!${fieldBox("The key it wants")}`), "selecting a door shows its key field");
+    expect((await getValue("The key it wants")).length > 0, "the door's key field has a value");
+    // the saved copy: counts and booleans only
+    const [level] = await saved();
+    const left = ["hints", "starter", "lesson", "lesson_board", "mastery", "chapter"].filter((key) => key in level);
+    expect(left.length === 0, `left in the copy: ${left.join(", ")}`);
+    expect(level.piece === "knight" && /\(copy\)$/.test(level.title), "a knight's level, titled as a copy");
+    const legend = Object.values(level.legend ?? {}).filter((e) => e && typeof e === "object");
+    expect(legend.some((e) => e.tile === "key") && legend.some((e) => e.tile === "door"), "the saved legend has a key and a door");
+    await expectNoProgress("after the copy");
+    expect(noisy(logs) === 0, "the console logged an error");
+    return `${squares.keys} keys, ${squares.doors} doors on the board`;
+  });
+
+  await check("M5.5: a knight level with a key named 12 is exported and imported: a second level with the same data, the piece and the number names across", async () => {
+    const logs = b.logs.length;
+    await knightBoard();
+    for (const [x, y, label] of [[1, 2, "The key's name"], [6, 5, "The key it wants"]]) {
+      await selectSquare(x, y);
+      await setValue(label, "12");
+    }
+    await afterEdit();
+    expect((await problemsText()).includes(PROBLEM_NONE), `problems before the export: ${await problemsText()}`);
+    await b.waitFor(`JSON.stringify(${savedNames("key", "name")}) === '[12]' && JSON.stringify(${savedNames("door", "key")}) === '[12]'`, 15_000, "the saved level to name the key 12");
+    const firstId = await levelId();
+    await b.evaluate(`(() => { window.__saved = []; const make = URL.createObjectURL.bind(URL); URL.createObjectURL = (blob) => { window.__blob = blob; return make(blob); }; HTMLAnchorElement.prototype.click = function () { window.__saved.push(this.download); }; })()`);
+    await clickButton("Export", ".ed-toolbar");
+    expect(/\.yaml$/.test((await b.evaluate(`window.__saved[0] ?? ''`)) ), "Export saves a .yaml file");
+    const exported = await b.evaluate(`window.__blob.text()`);
+    const dir = mkdtempSync(join(tmpdir(), "rank-and-file-"));
+    try {
+      const file = join(dir, "knight-level.yaml");
+      writeFileSync(file, exported);
+      await b.send("Page.navigate", { url: `${base}#/editor` });
+      await b.waitFor(`document.querySelector('.editor-list h1')`, 30_000, "My levels");
+      const { root: doc } = await b.send("DOM.getDocument", {});
+      const { nodeId } = await b.send("DOM.querySelector", { nodeId: doc.nodeId, selector: "input[type=file]" });
+      await b.send("DOM.setFileInputFiles", { files: [file], nodeId });
+      await b.waitFor(`location.hash.startsWith('#/editor/') && document.querySelector('.ed-board .board') && document.querySelector('.props')`, 60_000, "the imported level");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    await settled();
+    const secondId = await levelId();
+    expect(secondId && secondId !== firstId, "an import is a second level, not the first again");
+    expect((await saved()).length === 2, `${(await saved()).length} levels saved`);
+    const same = await sameData(firstId, secondId);
+    expect(same.same, `the two levels differ in: ${same.differing.join(", ")}`);
+    expect((await abilityHeading()) === "The knight can" && (await getValue("Piece")) === "Knight", "the imported level is a knight's");
+    expect((await namesIn(secondId, "key", "name")) === "[12]" && (await namesIn(secondId, "door", "key")) === "[12]", "the imported key and door names are the number 12");
+    expect((await problemsText()).includes(PROBLEM_NONE), `problems after the import: ${await problemsText()}`);
+    await selectSquare(1, 2);
+    expect((await getValue("The key's name")) === "12", "the field shows 12 on the imported key");
+    expect(noisy(logs) === 0, "the console logged an error");
+  });
+
+  await check("M5.5: a knight level whose solution is kept is shared: every check passes, and its link, opened with no progress at all, plays the level and a run of the same program solves it", async () => {
+    const logs = b.logs.length;
+    await knightBoard();
+    await settled();
+    await testPlay();
+    await runProgram(KNIGHT_ROUTE);
+    expect((await text(".outcome")).includes("Solved"), "the program should solve the knight's board in test-play");
+    await clickButton("Keep this as the level's solution", ".keep-solution");
+    await backToEditor();
+    await expectNoProgress("before sharing");
+    await openShare();
+    const marks = await shareChecks();
+    expect(marks.length === 3 && marks.every((m) => m === "✓"), `the marks: ${marks.join(" ")}`);
+    const link = await b.evaluate(`document.querySelector('.share-out input[aria-label="Link"]').value`);
+    expect(link.includes("#/play/rf1."), "the link carries an rf1 code");
+    await closeShare();
+    // a browser that has never played: no storage at all, then the link
+    await b.evaluate(`localStorage.clear()`);
+    await b.send("Page.navigate", { url: `${base}?reload=${Date.now()}${link.slice(link.indexOf("#"))}` });
+    await b.waitFor(`document.querySelector('.level[data-level-id^="shared-"] .board-host .board .piece') && !document.querySelector('.level-right .btn-primary').disabled`, 90_000, "the shared level");
+    await expectNoProgress("on opening the link");
+    expect((await ringsOnBoard()) > 0, "the shared level shows a knight (its landing squares)");
+    expect((await satchelBoxes()) === 1, "the shared level shows the satchel");
+    await runProgram(KNIGHT_ROUTE);
+    expect((await text(".outcome")).includes("Solved"), "the same program solves the shared level");
+    await b.waitFor(`[...document.querySelectorAll('.board-host .satchel-chip-name')].some((e) => e.textContent === 'key')`, 20_000, "the satchel to show the key");
+    await expectNoProgress("after solving the shared level");
+    expect(noisy(logs) === 0, "the console logged an error");
+  });
+
   await check("editor checks leave nothing behind", async () => {
     await b.evaluate(`localStorage.clear()`);
   });
