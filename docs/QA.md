@@ -2093,6 +2093,19 @@ No finding, so no QA item *(the orchestrator's reading: he raised nothing beyond
 hand-test list's other items were not answered one by one)*. By decision 9 of the spec there is no `/simplify`
 pipeline for this milestone, so nothing changed after QA1 and the retest list is empty.
 
+## Session 23 — 2026-12-05 · M5.5 QA1, the level editor learns the Knight tier (`m5-5-editor-knight-tier`, PR #31)
+
+The designer's hand-test of the knight in the editor: the piece's control, keys and doors, the solvability
+check, copying a Chapter 8 level, export, import and share, and the Sandbox's board as a knight, on the dev
+server from the branch. **QA1 passed with nothing to fix** *(Designer, 2026-12-05: "All good. Let's move
+forward with the simplify pass and QA2")*.
+
+No finding, so no QA item *(the orchestrator's reading: "all good" covers the list's sixteen items, the five
+"to judge" among them: decision 2's reversal, digits kept as a number unless the level has a name that reads
+the same, a renamed key in a door's suggestions after a redraw, typed Sandbox code never replaced, the
+Sandbox's starter following the piece; they were not answered one by one)*. Next: the `/simplify` pipeline
+(decision 10 of the spec), the full e2e, and the retest list for QA2.
+
 ---
 
 ## Queued work
