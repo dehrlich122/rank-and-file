@@ -701,8 +701,8 @@ def _parse_details(symbol: str, tile: Tile, meaning: dict) -> dict:
 
 
 def _check_keys_and_doors(boards: list[Level]) -> None:
-    """Keys and doors are the knight's, every door wants a key on its own board, and the names are all text or all
-    whole numbers across the level (M5.3, M5.5)."""
+    """Keys and doors are the knight's, every door wants a key some board of the level has, and the names are all
+    text or all whole numbers (M5.3)."""
     for level in boards:
         if level.piece != "knight" and (level.board.keys or level.board.doors):
             raise LevelError(f"keys and doors are for the knight: this level's piece is the {level.piece}", at={"field": "piece"})
@@ -712,9 +712,9 @@ def _check_keys_and_doors(boards: list[Level]) -> None:
         raise LevelError("keys are named with text or with whole numbers, not both in one level", at={"field": "legend"})
     for number, level in enumerate(boards, start=1):
         for pos, key in level.board.doors.items():
-            if key not in level.board.keys.values():
+            if key not in keys:
                 raise LevelError(
-                    f"the door on {square_name(pos)} wants the key {key!r}, and this board has no key with that name",
+                    f"the door on {square_name(pos)} wants the key {key!r}, and no board of the level has a key with that name",
                     at={"square": square_name(pos), **({"board": number} if len(boards) > 1 else {})},
                 )
 
