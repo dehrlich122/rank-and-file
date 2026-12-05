@@ -873,6 +873,183 @@ export default async function editorChecks({ browser: b, base, root, check }) {
     }
   });
 
+  // -- M5.5: the Knight tier in the editor: the piece, keys and doors, the check, test-play ---------------------------
+  // Every board here is built through the editor's own controls on a blank board; the programs typed are for those boards.
+  const abilityHeading = () => text('[data-field="api"] legend');
+  const abilityBoxes = () =>
+    b.evaluate(`[...document.querySelectorAll('[data-field="api"] .check')].map((l) => ({ name: l.querySelector('code').textContent, on: l.querySelector('input').checked }))`);
+  const toolTitle = (name) => b.evaluate(`[...document.querySelectorAll('.tool')].find((t) => t.querySelector('.tool-name').textContent === ${JSON.stringify(name)})?.title ?? ''`);
+  const waitToolTitle = (name, wanted, what) =>
+    b.waitFor(`([...document.querySelectorAll('.tool')].find((t) => t.querySelector('.tool-name').textContent === ${JSON.stringify(name)})?.title ?? '').includes(${JSON.stringify(wanted)})`, 15_000, what);
+  const noisy = (since) => b.logs.slice(since).filter((line) => /\[exception\]|\[console\.error\]|\[log\.error\]/.test(line)).length;
+  /** Choose a piece in the Level tab's field, and wait for the heading over the abilities to follow it. */
+  async function choosePiece(name) {
+    await openTab("Level");
+    await b.evaluate(`(() => { const s = ${fieldBox("Piece")}.querySelector('select'); s.selectedIndex = [...s.options].findIndex((o) => o.text === ${JSON.stringify(name)}); s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await waitText('[data-field="api"] legend', `t === 'The ${name.toLowerCase()} can'`, `the heading to say the ${name.toLowerCase()}`);
+    await afterEdit();
+  }
+  /** Tick or untick one of the abilities offered in the Level tab. */
+  async function setAbility(name, on) {
+    await openTab("Level");
+    await b.evaluate(`(() => { const l = [...document.querySelectorAll('[data-field="api"] .check')].find((x) => x.querySelector('code').textContent === ${JSON.stringify(name)}); if (l.querySelector('input').checked !== ${on}) l.querySelector('input').click(); })()`);
+    await afterEdit();
+  }
+  const knightLevel = async () => {
+    await newLevel();
+    await choosePiece("Knight");
+  };
+  const paintKeyAndDoor = async () => {
+    await tool("Key");
+    await click(1, 2); // a jump from the start
+    await tool("Door");
+    await click(6, 5); // one jump from the goal
+    await afterEdit();
+  };
+  const selectSquare = async (x, y) => {
+    await tool("Select");
+    await click(x, y);
+  };
+  /** The names the saved level gives its keys, and the keys its doors want, in the file's own types. */
+  const savedNames = (tile, field) =>
+    `(() => { const s = JSON.parse(localStorage.getItem('rank-and-file:editor') ?? '{"levels":{}}'); const data = Object.values(s.levels)[0]?.data ?? {};
+      return Object.values(data.legend ?? {}).filter((e) => e && typeof e === 'object' && e.tile === ${JSON.stringify(tile)}).map((e) => e[${JSON.stringify(field)}]); })()`;
+  /** A knight's board where the goal can be reached only through the door, with the key a jump from the start. */
+  const knightBoard = async () => {
+    await knightLevel();
+    await paintKeyAndDoor();
+    await tool("Wall");
+    await click(5, 6); // the goal's other way in
+    await setAbility("pick_up", true);
+  };
+  const PROBLEM_NONE = "None. The engine accepts this level.";
+
+  await check("M5.5: a new level can be a knight's: the heading, the abilities and the palette's words follow the piece, and Undo and Redo take it back and forth", async () => {
+    const logs = b.logs.length;
+    await newLevel();
+    expect((await getValue("Piece")) === "Pawn" && (await abilityHeading()) === "The pawn can", "a new level is a pawn's");
+    expect((await toolTitle("Pit")).includes("Stepping in loses the run") && (await toolTitle("Start")).includes("Where the pawn begins (R turns it)"), `the pawn's words: ${await toolTitle("Pit")} | ${await toolTitle("Start")}`);
+    expect(!(await abilityBoxes()).some((a) => a.name === "pick_up"), "the pawn is not offered pick_up");
+    await choosePiece("Knight");
+    const knights = await abilityBoxes();
+    expect(knights.some((a) => a.name === "jump" && a.on), `jump is ticked: ${knights.map((a) => a.name).join(", ")}`);
+    expect(knights.some((a) => a.name === "pick_up" && !a.on) && knights.some((a) => a.name === "inventory" && !a.on), "pick_up and inventory are offered, unticked");
+    await waitToolTitle("Pit", "Landing in it loses the run", "the pit's knight wording");
+    await waitToolTitle("Start", "Where the knight begins (R turns it)", "the start's knight wording");
+    expect((await toolTitle("Gem")).includes("Collected by landing on it"), `the gem's words: ${await toolTitle("Gem")}`);
+    expect((await saved())[0].piece === "knight", "the piece is saved");
+    await clickButton("Undo", ".ed-toolbar");
+    await waitText('[data-field="api"] legend', `t === 'The pawn can'`, "one Undo to bring the pawn back");
+    await waitToolTitle("Pit", "Stepping in loses the run", "the pit's pawn wording back");
+    await waitToolTitle("Start", "Where the pawn begins (R turns it)", "the start's pawn wording back");
+    expect((await getValue("Piece")) === "Pawn" && !(await abilityBoxes()).some((a) => a.name === "pick_up"), "the field and the abilities are the pawn's again");
+    await clickButton("Redo", ".ed-toolbar");
+    await waitText('[data-field="api"] legend', `t === 'The knight can'`, "Redo to bring the knight back");
+    await waitToolTitle("Start", "Where the knight begins (R turns it)", "the start's knight wording after Redo");
+    expect((await getValue("Piece")) === "Knight", "the field says Knight again");
+    expect(noisy(logs) === 0, "the console logged an error");
+  });
+
+  await check("M5.5: a key and a door: both tools are in the palette, both squares are drawn, and the fields start with a matching name", async () => {
+    const logs = b.logs.length;
+    await knightLevel();
+    for (const [name, hint] of [["Key", "Picked up with pick_up(), and kept in the satchel"], ["Door", "Opens only for a piece carrying its key"]]) {
+      expect((await toolTitle(name)).includes(hint), `${name}'s hint: ${await toolTitle(name)}`);
+      const group = await b.evaluate(`[...document.querySelectorAll('.tool')].find((t) => t.querySelector('.tool-name').textContent === ${JSON.stringify(name)}).closest('.pal-tools').previousElementSibling.textContent`);
+      expect(group === "Words", `${name} is in the "${group}" group`);
+    }
+    await paintKeyAndDoor();
+    await b.waitFor(`document.querySelectorAll('.ed-board .board g.key').length === 1 && document.querySelectorAll('.ed-board .board g.door').length === 1`, 15_000, "a key and a door drawn on the board");
+    await selectSquare(1, 2);
+    expect((await text(".props-what")).includes("b3"), `the Square tab names the square: ${await text(".props-what")}`);
+    expect((await getValue("The key's name")) === "key", "a painted key is named key");
+    await selectSquare(6, 5);
+    expect((await text(".props-what")).includes("g6"), "the Square tab names the door's square");
+    expect((await getValue("The key it wants")) === "key", "a painted door wants key");
+    const offered = await b.evaluate(`[...document.querySelectorAll('datalist option')].map((o) => o.value)`);
+    expect(offered.includes("key"), `the door's suggestions: ${offered.join(", ")}`);
+    expect(await b.evaluate(`${fieldBox("The key it wants")}.querySelector('input').getAttribute('list') === document.querySelector('datalist').id`), "the field is tied to its suggestions");
+    await settled();
+    expect((await problemsText()).includes(PROBLEM_NONE), `problems: ${await problemsText()}`);
+    expect(noisy(logs) === 0, "the console logged an error");
+  });
+
+  await check("M5.5: a door that lost its key, and a key on a pawn's level: the engine's sentences appear in Problems, with the door's square marked", async () => {
+    const logs = b.logs.length;
+    await knightLevel();
+    await paintKeyAndDoor();
+    await selectSquare(1, 2);
+    await setValue("The key's name", "brass");
+    await waitText(".ed-problems", `t.includes("wants the key 'key', and no board of the level has a key with that name")`, "the engine's sentence about a door with no key");
+    expect((await text(".problem-link strong")).trim() === "g6", `the problem is on ${await text(".problem-link strong")}`);
+    expect(await b.evaluate(`document.querySelectorAll('.ed-board .ed-marks .ed-problem').length === 1`), "the door's square is marked on the board");
+    expect(await b.evaluate(`document.querySelector('.ed-toolbar .btn-primary').disabled`), "Test-play waits while the door has no key");
+    await setValue("The key's name", "key");
+    await waitText(".ed-problems", `t.includes(${JSON.stringify(PROBLEM_NONE)})`, "Problems to clear once the key has its name back");
+    expect(await b.evaluate(`document.querySelectorAll('.ed-board .ed-marks .ed-problem').length === 0`), "the mark goes with the problem");
+    await choosePiece("Pawn");
+    await waitText(".ed-problems", `t.includes("keys and doors are for the knight: this level's piece is the pawn")`, "the engine's sentence about a key on a pawn's level");
+    await choosePiece("Knight");
+    await waitText(".ed-problems", `t.includes(${JSON.stringify(PROBLEM_NONE)})`, "Problems to clear again on the knight");
+    expect(noisy(logs) === 0, "the console logged an error");
+  });
+
+  await check("M5.5: a key named with digits is kept as a number, for the key and for the door that wants it", async () => {
+    const logs = b.logs.length;
+    await knightLevel();
+    await paintKeyAndDoor();
+    await selectSquare(1, 2);
+    await setValue("The key's name", "12");
+    await selectSquare(6, 5);
+    await setValue("The key it wants", "12");
+    await afterEdit();
+    expect((await problemsText()).includes(PROBLEM_NONE), `problems: ${await problemsText()}`);
+    // compared here, in Node: the saved legend holds the number 12, not the text "12"
+    const names = async (tile, field) => JSON.stringify(await b.evaluate(savedNames(tile, field)));
+    await b.waitFor(`JSON.stringify(${savedNames("key", "name")}) === '[12]' && JSON.stringify(${savedNames("door", "key")}) === '[12]'`, 15_000, "the saved level to name the key 12");
+    expect((await names("key", "name")) === "[12]" && (await names("door", "key")) === "[12]", "the saved names are numbers");
+    await selectSquare(6, 5);
+    expect((await getValue("The key it wants")) === "12", "the field still shows 12");
+    expect(noisy(logs) === 0, "the console logged an error");
+  });
+
+  await check("M5.5: the check jumps, picks up and goes through the door: a route with a count of lines; without pick_up, no route", async () => {
+    const logs = b.logs.length;
+    await knightBoard();
+    await pressCheck();
+    await waitText(".solve-box", `t.includes('A route exists')`, "the answer", 60_000);
+    const said = await solveText();
+    expect(/A route exists: plain calls do it in \d+ lines?\./.test(said), `the answer: ${said.slice(0, 120)}`);
+    await setAbility("pick_up", false);
+    await pressCheck("Check again");
+    await waitText(".solve-box", `t.includes('No route found.')`, "the no-route answer", 60_000);
+    expect((await solveText()).includes("No route found. Every jump, wait and pick-up was tried."), `the answer: ${(await solveText()).slice(0, 120)}`);
+    await setAbility("pick_up", true);
+    expect((await abilityBoxes()).some((a) => a.name === "pick_up" && a.on), "pick_up is ticked again");
+    await pressCheck("Check again");
+    await waitText(".solve-box", `t.includes('A route exists') && !t.includes('older version')`, "a route again", 60_000);
+    expect(noisy(logs) === 0, "the console logged an error");
+  });
+
+  await check("M5.5: test-play of a knight level with a key and a door: a knight on the board, the satchel empty, the door refuses without the key, a run that takes the key solves it", async () => {
+    const logs = b.logs.length;
+    await knightBoard();
+    await settled();
+    await testPlay();
+    const first = await b.evaluate(`({ boxes: document.querySelectorAll('.board-host .satchel-box').length, chips: document.querySelectorAll('.board-host .satchel-chip-name').length, rings: document.querySelectorAll('.board-host .board .landings *').length })`);
+    expect(first.boxes === 1 && first.chips === 0, `the satchel panel: ${first.boxes} shown, ${first.chips} keys in it`);
+    expect(first.rings > 0, "the board shows the knight's landing squares");
+    // up to the door without picking the key up: the door's own words
+    await runProgram("knight.jump(1, 2)\nknight.jump(1, 2)\nknight.jump(1, 2)\nknight.jump(2, 1)\nknight.jump(1, -2)\n");
+    expect((await text(".outcome")).includes("is locked"), "landing on the door without its key says the door is locked");
+    expect(!(await text(".outcome")).includes("Solved"), "that run is not a solution");
+    // the key, then the door, then the goal
+    await runProgram("knight.jump(1, 2)\nknight.pick_up()\nknight.jump(1, 2)\nknight.jump(1, 2)\nknight.jump(2, 1)\nknight.jump(1, -2)\nknight.jump(1, 2)\n");
+    expect((await text(".outcome")).includes("Solved"), "taking the key and going through the door solves the level");
+    await b.waitFor(`[...document.querySelectorAll('.board-host .satchel-chip-name')].some((e) => e.textContent === 'key')`, 20_000, "the satchel to show the key");
+    expect(noisy(logs) === 0, "the console logged an error");
+  });
+
   await check("editor checks leave nothing behind", async () => {
     await b.evaluate(`localStorage.clear()`);
   });
