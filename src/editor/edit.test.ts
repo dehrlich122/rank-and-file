@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Pos } from "../py/protocol";
 import { blankDraft, type Draft } from "./draft";
-import { clearBoard, erase, extendRoute, fill, moveEnemy, newCell, paint, placeEnemy, placeGoal, placeStart, rectangle, removeCorner, removeEnemy, resize, rotateStart, toggleSpot, type Edit } from "./edit";
+import { clearBoard, erase, extendRoute, fill, moveEnemy, newCell, paint, placeEnemy, placeGoal, placeStart, rectangle, removeCorner, removeEnemy, resize, rotateStart, toggleSpot, withPiece, type Edit } from "./edit";
 
 const ok = (edit: Edit): Draft => {
   if ("refused" in edit) throw new Error(`refused: ${edit.refused}`);
@@ -227,5 +227,32 @@ describe("clearing the board", () => {
     expect([cleared.enemies, cleared.spots, cleared.start, cleared.goal]).toEqual([[], [], [0, 0], [5, 4]]);
     const spotted = ok(toggleSpot(draft(), [2, 2]));
     expect(clearBoard(spotted).spots).toEqual([]);
+  });
+});
+
+describe("choosing the piece", () => {
+  const PAWN = ["move", "turn_left", "turn_right", "wait", "at_goal"];
+  const KNIGHT = ["jump", "wait", "at_goal"];
+  const pawnDraft = (): Draft => ({ ...draft(), api: ["move", "turn_left", "wait", "at_goal"] });
+
+  it("keeps the shared ticks, drops the rest and ticks the way of moving", () => {
+    const knight = withPiece(pawnDraft(), "knight", KNIGHT);
+    expect(knight.piece).toBe("knight");
+    expect(knight.api).toEqual(["jump", "wait", "at_goal"]);
+    const back = withPiece(knight, "pawn", PAWN);
+    expect(back.piece).toBe("pawn");
+    expect(back.api).toEqual(["move", "wait", "at_goal"]);
+  });
+
+  it("gives back the same draft for the same piece", () => {
+    const before = pawnDraft();
+    expect(withPiece(before, "pawn", PAWN)).toBe(before);
+  });
+
+  it("changes nothing but the piece and its abilities", () => {
+    const before = pawnDraft();
+    const { piece: _p, api: _a, ...rest } = withPiece(before, "knight", KNIGHT);
+    const { piece: _p2, api: _a2, ...restBefore } = before;
+    expect(JSON.stringify(rest) === JSON.stringify(restBefore)).toBe(true);
   });
 });

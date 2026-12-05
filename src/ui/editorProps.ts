@@ -1,8 +1,8 @@
 // The level editor's properties panel (M4.2): the Level, Square and Enemy tabs, and the Problems list.
 // It builds plain DOM from the draft, and reports every change through `change`; it never judges anything
 // (the engine does, and its problem arrives here already placed).
-import { copyKeys, DETAIL_KEYS, PLAIN_ENEMY_KEYS, squareName, words, type Cell, type Draft, type DraftEnemy } from "../editor/draft";
-import { removeCorner, removeEnemy, withCell, withEnemy, type Edit } from "../editor/edit";
+import { capitalise, copyKeys, DETAIL_KEYS, PLAIN_ENEMY_KEYS, squareName, words, type Cell, type Draft, type DraftEnemy } from "../editor/draft";
+import { removeCorner, removeEnemy, withCell, withEnemy, withPiece, type Edit } from "../editor/edit";
 import type { Problem } from "../editor/problems";
 import type { Clock, EditorOptions, LevelInfo, Pos } from "../py/protocol";
 import { readDifficulty, setDifficulty } from "../editor/rules";
@@ -65,6 +65,7 @@ const DIFFICULTY_CHOICES = ["None", ...DIFFICULTY_WORDS.map((word, i) => `${i + 
 function levelFields(ctx: PropsContext): HTMLElement {
   const { draft, options } = ctx;
   const abilities = options.pieces[draft.piece] ?? [];
+  const pieceNames = Object.keys(options.pieces);
   const titleLimit = options.limits.title;
   return h(
     "div",
@@ -84,10 +85,20 @@ function levelFields(ctx: PropsContext): HTMLElement {
             "difficulty",
           ),
         ]),
+    field(
+      "Piece",
+      select(capitalise(draft.piece), pieceNames.map(capitalise), (shown) => {
+        const piece = pieceNames.find((name) => capitalise(name) === shown) ?? draft.piece;
+        // the abilities and their heading change with the piece, so the panel is drawn again
+        ctx.change((d) => withPiece(d, piece, options.pieces[piece] ?? []), undefined, true);
+      }),
+      undefined,
+      "piece",
+    ),
     h(
       "fieldset",
       { class: "field", "data-field": "api" },
-      h("legend", { class: "field-label" }, "The pawn can"),
+      h("legend", { class: "field-label" }, `The ${draft.piece} can`),
       h(
         "div",
         { class: "checks" },
