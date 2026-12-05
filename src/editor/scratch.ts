@@ -5,11 +5,15 @@
 import { asRecord, browserStorage, readJson, writeJson, type StorageLike } from "../storage";
 import { blankDraft, type Draft } from "./draft";
 import { draftToLevelData, levelDataToDraft } from "./levelData";
-import { setStarter } from "./rules";
+import { readStarter, setStarter } from "./rules";
 
 const STORAGE_KEY = "rank-and-file:sandbox";
 const SCRATCH_ID = "sandbox";
-const STARTER = "# Try anything: change the board to make it yours.\npawn.move()\n";
+const COMMENT = "# Try anything: change the board to make it yours.\n";
+/** The starting code of each piece the Sandbox can have; a piece with no entry gets the comment alone. */
+const STARTERS: Record<string, string> = { pawn: `${COMMENT}pawn.move()\n`, knight: `${COMMENT}knight.jump(1, 2)\n` };
+const starterOf = (piece: string): string => STARTERS[piece] ?? COMMENT;
+const STARTER = starterOf("pawn");
 /** The Challenge tab's line on what the Sandbox is: the scratch level's brief, which the player never edits. */
 const BRIEF = "A board of your own to try code on. Change the board to paint it, move the goal or pick the abilities.";
 /** What a level file can have that the scratch level never does: it has no hints, kept solution or difficulty. */
@@ -19,7 +23,13 @@ const NOT_KEPT = ["hints", "solution", "difficulty"];
 function asScratch(draft: Draft): Draft {
   const extra = { ...draft.extra };
   for (const key of NOT_KEPT) delete extra[key];
-  return { ...draft, id: SCRATCH_ID, title: "Sandbox", brief: BRIEF, trains: "", extra };
+  const scratch = { ...draft, id: SCRATCH_ID, title: "Sandbox", brief: BRIEF, trains: "", extra };
+  return followPiece(scratch);
+}
+
+/** The draft with a starter still untouched (one of the starting codes) following its piece; code the player typed stays. */
+export function followPiece(draft: Draft): Draft {
+  return Object.values(STARTERS).includes(readStarter(draft)) ? setStarter(draft, starterOf(draft.piece)) : draft;
 }
 
 /** What a fresh browser starts with: an open 8 × 8, the piece bottom-left facing north, the goal top-right, every ability. */

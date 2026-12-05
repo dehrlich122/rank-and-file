@@ -360,3 +360,39 @@ describe("other boards", () => {
     expect(() => yamlToDraft(`${PLAIN}variants: nope\n`)).toThrow(ImportError);
   });
 });
+
+describe("keys and doors", () => {
+  const level = (legend: Record<string, unknown>) => ({ id: "a", title: "T", piece: "knight", map: "P S D\nK . G\n", legend, api: ["move"] });
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+  it.each([
+    ["a text name", "brass"],
+    ["a number name", 12],
+    ["a name of digits as text", "12"],
+  ])("keeps %s through the draft, the data and the YAML", (_label, name) => {
+    const data = level({ K: { tile: "key", name }, D: { tile: "door", key: name }, S: "sign" });
+    const draft = levelDataToDraft(data);
+    expect(draft.cells[0]![0]!.name === name).toBe(true);
+    expect(draft.cells[1]![2]!.key === name).toBe(true);
+    const written = draftToLevelData(draft);
+    expect(same((written.legend as Record<string, unknown>).K, { tile: "key", name })).toBe(true);
+    expect(same((written.legend as Record<string, unknown>).D, { tile: "door", key: name })).toBe(true);
+    expect(same(parseYaml(draftToYaml(draft)), written)).toBe(true);
+  });
+
+  it("still refuses a detail it doesn't know", () => {
+    expect(() => levelDataToDraft(level({ K: { tile: "key", name: "a", glow: 1 }, D: "door", S: "sign" }))).toThrow(/glow, which the editor can't keep/);
+  });
+
+  it("draws keys, doors and the empty satchel as the engine lists them", () => {
+    const info = draftToLevelInfo(levelDataToDraft(level({ K: { tile: "key", name: "brass" }, D: { tile: "door", key: 12 }, S: "sign" })));
+    expect(same(info.keys, [{ pos: [0, 0], name: "brass" }])).toBe(true);
+    expect(same(info.doors, [{ pos: [2, 1], key: 12 }])).toBe(true);
+    expect(info.start.inventory).toEqual([]);
+  });
+
+  it("has none of the three on a board with neither", () => {
+    const info = draftToLevelInfo(blankDraft());
+    expect("keys" in info || "doors" in info || "inventory" in info.start).toBe(false);
+  });
+});

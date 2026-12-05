@@ -7,7 +7,7 @@ import { capitalise, FACINGS, floorCell, squareName, words, type Cell, type Draf
 export type Edit = { draft: Draft; note: string } | { refused: string };
 
 /** What a new tile starts with, by detail name, so a sign or gate is complete when it's placed. */
-const STARTS_WITH: Record<string, string | number> = { text: "Edit me", passphrase: "open sesame", every: 4 };
+const STARTS_WITH: Record<string, string | number> = { text: "Edit me", passphrase: "open sesame", every: 4, name: "key", key: "key" };
 
 const samePos = (a: Pos | null | undefined, b: Pos): boolean => !!a && a[0] === b[0] && a[1] === b[1];
 const inside = (draft: Draft, [x, y]: Pos): boolean => x >= 0 && y >= 0 && x < draft.width && y < draft.height;
@@ -38,6 +38,12 @@ const label = (tile: TileKind): string => words(tile);
 /** The draft with enemy `index` replaced. */
 export function withEnemy(draft: Draft, index: number, enemy: DraftEnemy): Draft {
   return { ...draft, enemies: draft.enemies.map((old, i) => (i === index ? enemy : old)) };
+}
+
+/** The draft with another piece: `abilities` is the engine's list for it. Keeps the ticks the two pieces share, and always ticks its way of moving (the first). */
+export function withPiece(draft: Draft, piece: string, abilities: string[]): Draft {
+  if (draft.piece === piece) return draft;
+  return { ...draft, piece, api: abilities.filter((name, i) => i === 0 || draft.api.includes(name)) };
 }
 
 /** A new tile of this kind with the details it needs (`needs`: the engine's list, from `editorOptions`). */

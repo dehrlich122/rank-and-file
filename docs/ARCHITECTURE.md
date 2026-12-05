@@ -514,8 +514,9 @@ public/pyodide/    Pyodide runtime, copied from node_modules (not committed)
 
 ## Known trade-offs
 
-- Player code can reach engine internals (`import js`, private attributes).
-  Acceptable for a local single-player game; AST bans can close it later.
+- Player code can reach engine internals (`import js`, private attributes: `knight._world`, and through it
+  the gates and the real satchel). Acceptable for a local single-player game, where it only cheats the
+  player's own run; AST bans can close it later *(left open again in M5.5, decision 9)*.
 - `sys.settrace` is simple and fast enough; `sys.monitoring` (PEP 669) is a faster
   option if tracing ever becomes a bottleneck.
 - The game must be served over http (`npm run dev` / `npm run play`); browsers

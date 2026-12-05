@@ -1,9 +1,11 @@
 // The level editor's properties panel (M4.2): the Level, Square and Enemy tabs, and the Problems list.
 // It builds plain DOM from the draft, and reports every change through `change`; it never judges anything
 // (the engine does, and its problem arrives here already placed).
-import { copyKeys, DETAIL_KEYS, PLAIN_ENEMY_KEYS, squareName, words, type Cell, type Draft, type DraftEnemy } from "../editor/draft";
-import { removeCorner, removeEnemy, withCell, withEnemy, type Edit } from "../editor/edit";
+import { capitalise, copyKeys, DETAIL_KEYS, PLAIN_ENEMY_KEYS, squareName, words, type Cell, type Draft, type DraftEnemy } from "../editor/draft";
+import { keyNames, namesInLevel, typedName } from "../editor/keys";
+import { removeCorner, removeEnemy, withCell, withEnemy, withPiece, type Edit } from "../editor/edit";
 import type { Problem } from "../editor/problems";
+import { followPiece } from "../editor/scratch";
 import type { Clock, EditorOptions, LevelInfo, Pos } from "../py/protocol";
 import { readDifficulty, setDifficulty } from "../editor/rules";
 import { h } from "./dom";
@@ -16,6 +18,7 @@ export type Tab = "level" | "rules" | "hints" | "square" | "enemy";
 
 export interface PropsContext {
   draft: Draft;
+  level: Draft; // the whole level, every board: `draft` is only the board being edited
   options: EditorOptions;
   selection: Selection;
   tab: Tab;
@@ -65,6 +68,7 @@ const DIFFICULTY_CHOICES = ["None", ...DIFFICULTY_WORDS.map((word, i) => `${i + 
 function levelFields(ctx: PropsContext): HTMLElement {
   const { draft, options } = ctx;
   const abilities = options.pieces[draft.piece] ?? [];
+  const pieceNames = Object.keys(options.pieces);
   const titleLimit = options.limits.title;
   return h(
     "div",
@@ -84,10 +88,27 @@ function levelFields(ctx: PropsContext): HTMLElement {
             "difficulty",
           ),
         ]),
+    field(
+      "Piece",
+      select(capitalise(draft.piece), pieceNames.map(capitalise), (shown) => {
+        const piece = pieceNames.find((name) => capitalise(name) === shown) ?? draft.piece;
+        // the abilities and their heading change with the piece, so the panel is drawn again; the Sandbox's untouched starter goes with the piece, in the same step
+        ctx.change(
+          (d) => {
+            const next = withPiece(d, piece, options.pieces[piece] ?? []);
+            return ctx.scratch ? followPiece(next) : next;
+          },
+          undefined,
+          true,
+        );
+      }),
+      undefined,
+      "piece",
+    ),
     h(
       "fieldset",
       { class: "field", "data-field": "api" },
-      h("legend", { class: "field-label" }, "The pawn can"),
+      h("legend", { class: "field-label" }, `The ${draft.piece} can`),
       h(
         "div",
         { class: "checks" },
@@ -112,12 +133,17 @@ const DETAIL_LABELS: Record<string, Record<string, string>> = {
   rune: { text: "What the rune says" },
   gate: { passphrase: "The answer that opens it", question: "What the guard asks (optional)", label: "A word on the gate (optional)" },
   timed_gate: { every: "Opens and shuts every … ticks", open: "Open for … of those ticks", clock: "Ticks with" },
+  key: { name: "The key's name" },
+  door: { key: "The key it wants" },
 };
 const DETAIL_NOTES: Record<string, string> = {
-  text: "Shown before the run, and read by the pawn.",
+  name: "Text, or a whole number. A level uses one kind for all its keys.",
+  key: "The name of a key on one of the level's boards.",
   passphrase: "Printing exactly this next to the gate opens it. It is never shown to the player.",
   question: "Leave empty and the guard simply waits for the passphrase.",
 };
+/** What a note says when the level's piece is part of it. */
+const notesFor = (piece: string): Record<string, string> => ({ ...DETAIL_NOTES, text: `Shown before the run, and read by the ${piece}.` });
 
 function squareFields(ctx: PropsContext): HTMLElement {
   const { draft, options, selection } = ctx;
@@ -136,14 +162,23 @@ function squareFields(ctx: PropsContext): HTMLElement {
     };
     ctx.change((d) => withCell(d, selection.pos, edited(d.cells[y]?.[x] ?? cell)), burst ?? `square:${squareName(selection.pos)}:${key}`);
   };
+  const notes = notesFor(draft.piece);
   const controls = keys.map((key) => {
     const label = DETAIL_LABELS[cell.tile]?.[key] ?? key;
     const k = key as keyof Cell;
     const value = cell[k];
     if (key === "every" || key === "open") return field(label, numberInput(value as number | undefined, 1, (n) => set(k, n)), undefined, key);
     if (key === "clock") return field(label, select((value as string | undefined) ?? options.timed_gate.clock, options.clocks, (c) => set(k, c as Clock)), undefined, key);
-    if (key === "text") return field(label, textArea((value as string | undefined) ?? "", 3, (t) => set(k, t)), DETAIL_NOTES[key], key);
-    const note = key === "label" ? `Shown on the gate instead of "?"; up to ${options.limits.label} characters, and the gate needs a question.` : DETAIL_NOTES[key];
+    if (key === "text") return field(label, textArea((value as string | undefined) ?? "", 3, (t) => set(k, t)), notes[key], key);
+    // a key's name and the name a door wants: text or a whole number; a name the level already has keeps its kind, other digits are a number
+    if (key === "name" || (key === "key" && cell.tile === "door")) {
+      const door = key === "key";
+      const input = textInput(value === undefined ? "" : String(value), (t) => set(k, typedName(t, namesInLevel(ctx.level, cell))), door ? { list: "key-names" } : {});
+      const control = field(label, input, notes[key], key);
+      if (door) control.append(h("datalist", { id: "key-names" }, ...keyNames(ctx.level).map((name) => h("option", { value: String(name) }))));
+      return control;
+    }
+    const note = key === "label" ? `Shown on the gate instead of "?"; up to ${options.limits.label} characters, and the gate needs a question.` : notes[key];
     return field(label, textInput((value as string | undefined) ?? "", (t) => set(k, t)), note, key);
   });
   return h(

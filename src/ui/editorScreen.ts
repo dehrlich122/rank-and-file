@@ -27,6 +27,7 @@ import { renderSolve, type SolveState } from "./editorSolve";
 import { openShareDialog } from "./shareDialog";
 import { ENEMY_SPRITE, enemy as enemySprite, goal as goalSprite, hero, TILE_SPRITE, tile as tileSprite } from "./sprites";
 import { M, S } from "./sprites/floor";
+import { doorArt, keyArt } from "./keyDoor";
 import { svg } from "./svg";
 import { wornPiece } from "../promotion";
 
@@ -54,34 +55,44 @@ interface Tool {
   art: () => SVGElement;
 }
 
-const HINTS: Record<string, string> = {
+/** What each tool says about itself; some words follow the level's piece, and what it does to a square (a knight lands on it). */
+const hints = (piece: string, lands: boolean): Record<string, string> => ({
   wall: "Blocks the way",
   sign: "Blocks the way, and says something",
-  rune: "Floor with words on it, read by the pawn",
+  rune: `Floor with words on it, read by the ${piece}`,
   gate: "A guard: it asks, and opens for the right answer",
   timed_gate: "Opens and shuts on a clock",
-  pit: "Stepping in loses the run",
+  pit: lands ? "Landing in it loses the run" : "Stepping in loses the run",
   plank: "Picked up, then laid over a pit",
-  waypoint: "Must be crossed",
-  gem: "Collected by walking over it",
+  waypoint: lands ? "Must be landed on" : "Must be crossed",
+  gem: lands ? "Collected by landing on it" : "Collected by walking over it",
+  key: "Picked up with pick_up(), and kept in the satchel",
+  door: "Opens only for a piece carrying its key",
   patrol: "Walks a route, or stands guard",
-  chaser: "Steps toward the pawn",
+  chaser: `Steps toward the ${piece}`,
   rook: "Stands still and attacks along its rank and file",
   bishop: "Stands still and attacks along its diagonals",
-};
+});
 const title = (text: string) => text.replace("_", " ").replace(/^./, (c) => c.toUpperCase());
 const glyph = (text: string) => (): SVGElement => svg("text", { x: 0, y: 12, "text-anchor": "middle", class: "pal-glyph" }, text) as unknown as SVGElement;
 
 /** The palette: the sprite registry's tiles and enemies (a new one appears here by being added there), and the rest. */
-function buildTools(options: EditorOptions): Tool[] {
-  const tiles = (Object.keys(TILE_SPRITE) as Array<keyof typeof TILE_SPRITE>).map((kind): Tool => ({
+function buildTools(options: EditorOptions, piece: string): Tool[] {
+  const HINTS = hints(piece, options.landing.includes(piece));
+  const tileTool = (kind: TileKind, art: () => SVGElement): Tool => ({
     id: kind,
     label: title(kind),
     hint: HINTS[kind] ?? "",
     group: (options.tiles[kind]?.needs.length ?? 0) > 0 ? "Words" : "Ground",
     action: { kind: "tile", tile: kind },
-    art: () => tileSprite(TILE_SPRITE[kind]),
-  }));
+    art,
+  });
+  // the key and the door are drawn by their own code (keyDoor.ts), not as a plain tile sprite
+  const tiles = [
+    ...(Object.keys(TILE_SPRITE) as Array<keyof typeof TILE_SPRITE>).map((kind) => tileTool(kind, () => tileSprite(TILE_SPRITE[kind]))),
+    tileTool("key", () => keyArt("key")),
+    tileTool("door", () => doorArt("key", false)),
+  ];
   const enemies = (Object.keys(ENEMY_SPRITE) as Array<Enemy["kind"]>).map((kind): Tool => ({
     id: kind,
     label: title(kind),
@@ -95,7 +106,7 @@ function buildTools(options: EditorOptions): Tool[] {
     { id: "erase", label: "Erase", hint: "Takes away what's on a square", group: "Tools", action: { kind: "erase" }, art: glyph("✕") },
     ...tiles.filter((tool) => tool.group === "Ground"),
     ...tiles.filter((tool) => tool.group === "Words"),
-    { id: "start", label: "Start", hint: "Where the pawn begins (R turns it)", group: "Start and goal", action: { kind: "start" }, art: () => hero(wornPiece(), "north") },
+    { id: "start", label: "Start", hint: `Where the ${piece} begins (R turns it)`, group: "Start and goal", action: { kind: "start" }, art: () => hero(wornPiece(piece), "north") },
     { id: "goal", label: "Goal", hint: "Where the run must end", group: "Start and goal", action: { kind: "goal" }, art: () => goalSprite() },
     { id: "spot", label: "Hidden goal", hint: "Squares the goal might be on: the code must work whichever it is", group: "Start and goal", action: { kind: "spot" }, art: glyph("?") },
     ...enemies,
@@ -128,6 +139,7 @@ export function mountEditor(root: HTMLElement, client: PyClient, id: string, onT
   let revision = 0;
   let options: EditorOptions | null = null;
   let tools: Tool[] = [];
+  let toolsPiece = first.piece; // the piece the palette's words and Start picture were made for
   let tool: Tool | null = null;
   let cursor: Pos = first.start;
   let anchor: Pos | null = null; // one corner of a rectangle, with the cursor the other (Shift + arrows)
@@ -308,6 +320,13 @@ export function mountEditor(root: HTMLElement, client: PyClient, id: string, onT
     if (note !== undefined) message = note;
     boardIndex = Math.min(boardIndex, boardCount(whole()) - 1); // an undo can take a board away
     keepInside();
+    if (options && whole().piece !== toolsPiece) {
+      // the palette's words and the Start picture follow the piece; the chosen tool stays chosen
+      tools = buildTools(options, whole().piece);
+      toolsPiece = whole().piece;
+      tool = tools.find((t) => t.id === tool?.id) ?? null;
+      renderPalette();
+    }
     renderBoard();
     renderStatus();
     renderToolbar();
@@ -621,6 +640,7 @@ export function mountEditor(root: HTMLElement, client: PyClient, id: string, onT
 
   const propsContext = () => ({
     draft: draft(),
+    level: whole(),
     solutionLines: solutionLines(),
     options: options!,
     scratch: !!scratch,
@@ -817,7 +837,7 @@ export function mountEditor(root: HTMLElement, client: PyClient, id: string, onT
       const loaded = await editorOptions(client);
       if (!live) return;
       options = loaded;
-      tools = buildTools(options);
+      tools = buildTools(options, first.piece);
       tool = tools.find((t) => t.id === "select") ?? tools[0] ?? null;
       renderPalette();
       renderToolbar();

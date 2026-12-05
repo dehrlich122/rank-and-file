@@ -45,13 +45,13 @@ def fewest_lines(level: Level) -> list[tuple] | None:
 
 
 def write_code(level: Level, actions: list[tuple]) -> list[str]:
-    """The actions as Python, one call per line, with steps in a row merged into move(n)."""
+    """The actions as Python, one call per line (a jump with its two numbers), with steps in a row merged into move(n)."""
     lines, piece = [], level.piece
     for name, run in groupby(actions, key=lambda action: action[0] if action[0] == "move" else action):
         if name == "move":
             lines.append(move_call(piece, len(list(run))))
         else:
-            lines.extend(f"print({action[1]!r})" if action[0] == "say" else f"{piece}.{action[0]}()" for action in run)
+            lines.extend(f"print({action[1]!r})" if action[0] == "say" else f"{piece}.{action[0]}({', '.join(map(str, action[1:]))})" for action in run)
     return lines
 
 
